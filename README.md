@@ -56,6 +56,7 @@ To uninstall, delete the folder. Third-party plugins are not supported by Akai o
 **Q-Links:** touch a knob or fader and the Q-Links move to its group of four, or step through the groups with the Q-LINK
 button. On CHAIN these are the first eight knobs of the effect, then dry/wet of slots 1 to 4 and 5 to 8. On MASTER they
 are the crossovers and the bands. An orange frame shows the active group.
+The effect list is a page of its own without Q-Links, so nothing in the chain moves while you choose.
 
 ## Original screens of your effects
 

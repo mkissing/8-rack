@@ -53,8 +53,7 @@ public:
            kOn, kMix = kOn + rack::kSlots, kFill = kMix + rack::kSlots, kPick = kFill + rack::kSlots,
            kBrowse = kPick + kPageSize, kCancel, kForward, kBack, kRemove, kPrev, kNext,
            kDirect, kDirectName = kDirect + kDirectCount, kBand = kDirectName + kDirectCount,
-           kCross = kBand + rack::kSlots, kAlias = kCross + 2, kAliasCount = 128, kUse = kAlias + kAliasCount, kShort = kUse + 3, kAll = kShort + rack::kSlots };       // only add at the end
-    enum { kChain, kList };                             // values of kView
+           kCross = kBand + rack::kSlots, kAlias = kCross + 2, kAliasCount = 128, kUse = kAlias + kAliasCount, kShort = kUse + 3, kOpen = kShort + rack::kSlots, kAll = kOpen + rack::kSlots };       // only add at the end
     enum { kFine, kFailed, kAbsent, kNoEffects, kCrashed, kMessages };    // values of kMessage, texts in make_skin.py
     enum { kEmpty, kLoaded, kMissing, kLoading };       // values of kFill
 
@@ -64,7 +63,7 @@ public:
         i.name = kName;
         i.vendor = "nocolorsleft";
         i.uniqueId = MPC_FOURCC('N', 'l', '8', 'R');
-        i.version = 91;
+        i.version = 92;
         return i;
     }
 
@@ -91,7 +90,9 @@ public:
         numbered("Choice %d", kAliasCount, 0.0f, false);
         for (const char* name : {"Low In Use", "Mid In Use", "High In Use"}) add(name, 0.0f, false);
         numbered("Short %d", rack::kSlots, 0.0f, false);
+        numbered("Open %d", rack::kSlots, 0.0f, false, true);      // a tap on an empty slot
         for (auto& p : pressed_) p.store(false);
+        for (auto& p : opened_) p.store(false);
         publish();
         worker_ = std::thread([this] { work(); });
     }
@@ -124,7 +125,14 @@ public:
     void parameterChanged(int index, float value) override      // any thread, also the audio thread
     {
         if (publisher_.load(std::memory_order_relaxed) == std::this_thread::get_id()) return;  // our own update of the screen
-        if (index >= kAlias && index < kUse)        // a control on an effect's own screen that has a list of choices
+        if (index >= kOpen)
+        {
+            const bool on = value >= 0.5f;
+            if (opened_[index - kOpen].exchange(on) == on) return;
+            tappedAt_.store(nowMs());
+            wanted_.store(index - kOpen);
+        }
+        else if (index >= kAlias && index < kUse)   // a control on an effect's own screen that has a list of choices
         {
             const Alias& a = aliases_[index - kAlias];
             if (a.param >= 0 && a.skin == skin_.load(std::memory_order_acquire)) setNormalised(kDirect + a.param, value);
@@ -175,6 +183,7 @@ public:
     bool formatValue(int index, float value, std::string& out) override      // answers at once, never waits for loading
     {
         char text[32];
+        if (index >= kOpen) return false;
         if (index >= kShort)
         {
             std::lock_guard<std::mutex> lock(texts_);
@@ -238,7 +247,6 @@ public:
         end();
         log(ok ? "PROJECT LOADED: " + chain() : std::string("PROJECT: saved chain unreadable, nothing loaded"));
         for (int s : missing) log("  MISSING or not fitting: " + rack_.slot(s).key());
-        view_ = kChain;
         message_ = missing.empty() ? kFine : kAbsent;
         for (int s : missing) if (blocked(rack_.slot(s).key())) message_ = kCrashed;
         publish();
@@ -456,7 +464,7 @@ private:
         skin_.store(skin, std::memory_order_release);
         alias();
         focus_.store(loaded ? rack_.slotAt(sel) : kNone, std::memory_order_release);
-        show(kView, view_, 2);
+        show(kView, 0, 2);          // unused since 0.9.2: the list is a page of its own, the MPC turns to it
         show(kMessage, message_ == kFine && effects_.empty() ? (int)kNoEffects : message_, kMessages);
         show(kSelect, sel, rack::kSlots);
         show(kCount, count, kDirectCount + 1);
@@ -508,7 +516,6 @@ private:
         const rack::FoundPlugin& p = effects_[(size_t)i];
         const int sel = selected_.load();
         rack::Slot& slot = at(sel);
-        view_ = kChain;
         if (blocked(p.folder)) { message_ = kCrashed; return; }
         loadingAt_ = sel;
         publish();
@@ -536,18 +543,12 @@ private:
         {
             if (tap != kNone) tap_.compare_exchange_strong(tap, kNone);
             if (tap != kNone || want != sel) { changed = true; message_ = kFine; }
-            if (want != sel)
-            {
-                selected_.store(want);
-                view_ = at(want).key().empty() ? kList : kChain;
-            }
+            if (want != sel) selected_.store(want);
             else if (tap >= kPick && tap < kBrowse)
             {
                 const int i = page_ * kPageSize + tap - kPick;
-                if (view_ == kList && i < (int)effects_.size()) load(i);
+                if (i < (int)effects_.size()) load(i);
             }
-            else if (tap == kBrowse) view_ = kList;
-            else if (tap == kCancel) view_ = kChain;
             else if (tap == kPrev) --page_;
             else if (tap == kNext) ++page_;
             else if ((tap == kForward && sel > 0) || (tap == kBack && sel < rack::kSlots - 1))
@@ -634,7 +635,7 @@ private:
     rack::Rack rack_;
 
     std::mutex loading_;                        // worker and project loading; never taken for a text or for saving
-    int view_ = kChain, page_ = 0, loadingAt_ = kNone;
+    int page_ = 0, loadingAt_ = kNone;
     int message_ = kFine;
     bool dirty_ = false;
     long long redrawnAt_ = 0, followedAt_ = 0;
@@ -651,7 +652,7 @@ private:
     std::atomic<int> tap_{kNone};
     std::atomic<long long> tappedAt_{0};
     std::atomic<float> shown_[kAll] = {};      // what the display parameters have to say
-    std::atomic<bool> pressed_[kDirect - kPick];
+    std::atomic<bool> pressed_[kDirect - kPick], opened_[rack::kSlots];
     std::atomic<long long> changedAt_{0};
     long long measuredFor_ = 0;                 // worker only
     std::atomic<bool> measuring_{false};        // while true, the next two belong to the audio thread

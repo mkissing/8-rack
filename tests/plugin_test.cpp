@@ -13,7 +13,7 @@
 
 // Same numbers as in Plugin.cpp
 enum { kGuard, kView, kSelect, kLevel, kMessage, kCount, kSkin, kItems, kOn, kMix = 16, kFill = 24, kPick = 32,
-       kBrowse = 44, kCancel, kForward, kBack, kRemove, kPrev, kNext, kDirect = 51, kName = 179, kBand = 307, kCross = 315, kAlias = 317, kUse = 445, kAll = 456 };
+       kBrowse = 44, kCancel, kForward, kBack, kRemove, kPrev, kNext, kDirect = 51, kName = 179, kBand = 307, kCross = 315, kAlias = 317, kUse = 445, kOpen = 456, kAll = 464 };
 enum { kEmpty, kLoaded, kMissing, kLoading };
 static int failures = 0, checks = 0;
 static std::atomic<int> redraws{0}, latencyNews{0};
@@ -118,25 +118,23 @@ int main(int argc, char** argv)
     auto values = [](Plugin& p) { std::string s; for (int i = 0; i < 128; ++i) s += p.text(kDirect + i) + "|"; return s; };
     {
         Plugin p(entry);
-        check(p.e->numParams == kAll, "456 parameters, as the screen expects");
+        check(p.e->numParams == kAll, "464 parameters, as the screen expects");
         check(p.until([&] { return p.change == 0.0; }) && p.fill(0) == kEmpty, "empty rack: sound unchanged");
         p.dump("leer");
-        p.tap(kBrowse);
-        check(p.state(kView, 2) == 1 && p.state(kMessage, 5) == 0 && p.state(kItems, 13) > 1, "list opens and says what to do");
+        check(p.state(kSelect, 8) == 0 && p.state(kMessage, 5) == 0 && p.state(kItems, 13) > 1, "slot 1 is selected and the list is filled");
         p.dump("auswahl");
         const int before = redraws;
-        check(p.pick(one) && p.text(kFill) == one && p.state(kView, 2) == 0, "effect chosen, chain is back");
+        check(p.pick(one) && p.text(kFill) == one, "effect chosen");
         check(p.until([&] { return p.change > 0.01; }) && p.until([&] { return redraws > before + 1; }), "effect is heard, screen redrawn");
         check(p.until([&] { return p.text(kDirect) != " " && p.text(kName) != " " && p.state(kCount, 129) > 3; }), "its knobs show names and values");
         p.set(kDirect + 1, 0.75f);
         check(p.until([&] { return std::fabs(p.get(kDirect + 1) - 0.75f) < 0.02f; }), "knob moved");
-        p.select(1);
-        check(p.state(kView, 2) == 1, "tapping an empty slot opens the list");
-        p.tap(kCancel);
-        check(p.state(kView, 2) == 0 && p.fill(1) == kEmpty, "cancel leaves the slot empty");
+        p.tap(kOpen + 1);
+        check(p.state(kSelect, 8) == 1 && p.fill(1) == kEmpty && p.fill(0) == kLoaded, "tapping an empty slot selects it and loads nothing");
+        p.tap(kOpen + 1);
+        check(p.state(kSelect, 8) == 1, "a second tap leaves it selected");
         p.set(kMix + 1, 0.3f); p.rest();
         check(p.text(kMix + 1) == "100 %", "dry/wet of an empty slot stays at 100 %");
-        p.tap(kBrowse);
         check(p.pick(two) && p.text(kFill + 1) == two, "second effect behind it");
         p.set(kMix + 1, 0.4f); p.set(kBand + 1, 2.0f / 3.0f); p.set(kOn, 0.0f); p.set(kLevel, 0.25f);
         check(p.text(kMix + 1) == "40 %" && p.text(kLevel) == "-6.0 dB", "dry/wet and level show their values");
@@ -181,13 +179,12 @@ int main(int argc, char** argv)
         p.select(7);
         check(values(p) == knobs && p.text(kMix + 7) == "40 %" && p.text(kBand + 7) == "MID" && p.text(kCross) == "120 Hz" && p.text(kCross + 1) == "4.00 kHz" && p.text(kLevel) == "-6.0 dB" && p.get(kOn) < 0.5f, "project: all values are back");
         p.rest();
-        check(names(p) == chain && p.state(kView, 2) == 0, "project: nothing happened that nobody tapped");
+        check(names(p) == chain, "project: nothing happened that nobody tapped");
         p.tap(kRemove);
         check(p.fill(7) == kEmpty && p.text(kMix + 7) == "100 %" && p.text(kBand + 7) == "FULL", "effect removed");
         p.set(kOn, 1.0f);
         check(p.until([&] { return p.change > 0.01; }), "the other effect plays on");
         p.select(0);
-        p.tap(kBrowse);
         const bool there = [&] { for (int i = 0; i < 12; ++i) if (p.text(kPick + i) == "broken library") { p.tap(kPick + i); return true; } return false; }();
         if (there) check(p.until([&] { return p.state(kMessage, 5) == 1; }) && p.text(kFill) == one && p.change > 0.01, "effect that cannot be loaded: message, the old one stays");
         p.send(effSetChunk, (VstIntPtr)state.size(), 0, state.data());
@@ -234,7 +231,7 @@ int main(int argc, char** argv)
     if (argc > 3)       // with real effects: their own screens
     {
         Plugin p(entry);
-        p.tap(kBrowse); p.pick(one); p.dump("effekt1");
+        p.pick(one); p.dump("effekt1");
         p.select(1); p.pick(two); p.dump("effekt2");
         check(p.state(kSkin, 64) > 0, "own screen chosen");
     }
