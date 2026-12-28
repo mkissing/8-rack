@@ -52,7 +52,9 @@ MR=("$H/plugin/src/Plugin.cpp" "$H/plugin/src/Screens.cpp" "$H/plugin/src/Strip.
 M=$(drive m1); MA=$(drive m2); MT=$(drive m3); MS=$(drive m4)
 skins() { local f; f=$(dirname "$(dirname "$1")"); cp -R "$H/plugin/Content" "$f/Content"; cp -R "$H/plugin/skins" "$f/Plugin Skins"
   f="$f/../R - VST - Many"; mkdir -p "$f/VST"; cp "$B/bad12.so" "$f/VST/x.so"     # an effect with 200 parameters
-  echo '{"name": "Many", "manufacturer": "Test", "kind": "effect", "file64": "VST/x.so", "fileNative": "VST/x.so"}' > "$f/plugin.json"; }
+  echo '{"name": "Many", "manufacturer": "Test", "kind": "effect", "file64": "VST/x.so", "fileNative": "VST/x.so"}' > "$f/plugin.json"
+  mkdir -p "$f/Plugin Skins"        # and with a screen of 1200 elements, which waits until the effect is used
+  python3 -c 'import json; print(json.dumps({"pageData": {"componentDefinitions": {}, "tabs": [{"tabName": "X", "componentDefinition": {"componentsData": [{"componentData": {"type": "Focus"}}] * 1200}}]}}))' > "$f/Plugin Skins/TUI.json"; }
 skins "$M"; skins "$MA"; skins "$MT"; skins "$MS"
 job $CXX $WARN -fsanitize=address,undefined -fno-sanitize-recover=all "$H/tests/take.cpp" "$H/plugin/src/Screens.cpp" "$H/plugin/src/Strip.cpp" -o "$B/take" $LIBS
 job $CXX $WARN $SO "${INC[@]}" "${MR[@]}" -o "$M" $LIBS

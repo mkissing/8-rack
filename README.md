@@ -70,6 +70,11 @@ remove 8-Rack and insert it again, or open your project again.
 The MPC keeps all these pictures in its memory. To save some, 8-Rack stores knobs with many steps with fewer of them, and
 a picture that several effects share only once.
 
+The MPC also builds every element of every screen each time you open 8-Rack. A few effects have screens so large that
+opening would take seconds. Those wait until you use the effect: load it once, CHAIN says SCREENS READY again after a
+moment, insert 8-Rack again, and from then on its screen is there. Each of them makes opening 8-Rack a little slower. To
+go back, delete `Content/screens.used` in the folder of 8-Rack.
+
 It does the same when you have installed, updated or removed effects. The effects themselves are only read.
 
 Not every screen can be shown inside 8-Rack, and very large ones may not fit into the memory. Those effects show their

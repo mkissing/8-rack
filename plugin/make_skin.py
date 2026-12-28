@@ -214,7 +214,11 @@ def controls(first):    # 16 parameters of the selected effect
     picture("controls.png", *page)
     x, y, w, h = L.HEAD
     heading(x + 20, y, h, 34)
-    text("%d to %d" % (first + 1, first + 16), 28, SOFT, x + w - 360, y, 340, h, align="right")
+    for when in ([()] if first else [[span(MESSAGE, 0, 4, MESSAGES)], [at(MESSAGE, 7, MESSAGES)]]):
+        text("%d to %d" % (first + 1, first + 16), 28, SOFT, x + w - 360, y, 340, h, when=when, align="right")
+    if first == 0:      # whoever waits for the effect's own screen looks here
+        for message, line in ((5, "Copying the effects' own screens"), (6, "SCREENS READY. Insert 8-Rack again.")):
+            text(line, 26, WHITE, x + w - 500, y, 480, h, when=[at(MESSAGE, message, MESSAGES)], align="right", style="Bold")
     for i in range(16):
         knob(first + i, *L.large(i))
     nothing = [span(COUNT, 0, first, DIRECTS + 1) if first else at(COUNT, 0, DIRECTS + 1)]

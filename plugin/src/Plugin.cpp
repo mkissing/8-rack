@@ -30,7 +30,7 @@ const char* const kFileKey = "file32";
 #else
 const char* const kFileKey = "fileNative";  // tests on the computer only
 #endif
-constexpr const char* kVersion = "0.9.6";
+constexpr const char* kVersion = "0.9.7";
 constexpr const char* kName = "8-Rack";         // also in plugin.json, from where the pictures and scripts take it
 constexpr const char* kLogName = "8-Rack-Log.txt";
 constexpr const char* kBlockedName = "8-Rack-Blocked.txt";      // effects that crashed while loading, one folder per line
@@ -69,7 +69,7 @@ public:
         i.name = kName;
         i.vendor = "nocolorsleft";
         i.uniqueId = MPC_FOURCC('N', 'l', '8', 'R');
-        i.version = 96;
+        i.version = 97;
         return i;
     }
 
@@ -193,6 +193,9 @@ public:
 
     bool formatValue(int index, float value, std::string& out) override      // answers at once, never waits for loading
     {
+        const long long now = nowMs();      // the MPC asks for every text when it opens the screen, see opened()
+        if (askedFor_.fetch_add(1, std::memory_order_relaxed) == 0) askedFrom_.store(now, std::memory_order_relaxed);
+        askedLast_.store(now, std::memory_order_relaxed);
         char text[32];
         if (index >= kFar)
         {
@@ -266,6 +269,7 @@ public:
         }, missing);
         end();
         log(ok ? "PROJECT LOADED: " + chain() : std::string("PROJECT: saved chain unreadable, nothing loaded"));
+        for (int s = 0; s < rack::kSlots; ++s) if (rack_.slot(s).loaded()) useScreen(rack_.slot(s).key());
         for (int s : missing) log("  MISSING or not fitting: " + rack_.slot(s).key());
         view_ = kChain;
         message_ = missing.empty() ? kFine : kAbsent;
@@ -551,6 +555,25 @@ private:
         loadingAt_ = kNone;
         log(ok ? "  loaded in " + std::to_string(nowMs() - start) + " ms, latency " + std::to_string(slot.latency()) : "  ERROR " + error);
         if (!ok) message_ = kFailed;
+        else useScreen(p.folder);
+    }
+
+    // Some screens come along only when their effect is used, because they make opening the rack slow.
+    void useScreen(const std::string& folder)       // loading_ is held
+    {
+        if (!rack::useScreen(own_, folder)) return;
+        log("  its own screen comes along from now on");
+        asked_ = false;
+    }
+
+    // How long the MPC takes to build the screen: from the first to the last text of a burst.
+    void opened()
+    {
+        if (askedFor_.load() == 0 || nowMs() - askedLast_.load() < 500) return;
+        const int texts = askedFor_.exchange(0);
+        if (texts < 200 || openings_ >= 20) return;
+        ++openings_;
+        log("OPENED in " + std::to_string(askedLast_.load() - askedFrom_.load()) + " ms, " + std::to_string(texts) + " texts");
     }
 
     void tick()         // loading_ is held
@@ -615,6 +638,7 @@ private:
         if (changed) { publish(); dirty_ = true; changedAt_.store(nowMs()); }
         follow();
         measure();
+        opened();
         screens();
         if (rack_.latency() != info().latencySamples) setLatency(rack_.latency());
         if (dirty_ && nowMs() - redrawnAt_ >= 300) redraw();
@@ -642,8 +666,12 @@ private:
             busy.store(false);
             if (took == (int)rack::Screens::kReady)
             {
-                const std::string result = std::to_string(screensDone_.load()) + " of " + std::to_string(screensAll_.load()) + " screens in " + std::to_string((nowMs() - takingSince_ + 500) / 1000) + " s";
-                log("  " + result);
+                trial_ = false;     // what is on trial now are the new ones, and this rack does not show them
+                const size_t waiting = rack::waitingScreens(own_).size();
+                const std::string time = " in " + std::to_string((nowMs() - takingSince_ + 500) / 1000) + " s", done = std::to_string(screensDone_.load());
+                const std::string result = waiting > 0 ? done + " screens, " + std::to_string(waiting) + " more when used" : done + " of " + std::to_string(screensAll_.load()) + " screens" + time;
+                log("  " + result + (waiting > 0 ? time : ""));
+                for (int s = 0; s < rack::kSlots; ++s) if (rack_.slot(s).loaded()) useScreen(rack_.slot(s).key());     // loaded meanwhile
                 std::lock_guard<std::mutex> lock(texts_);
                 noteText_ = result;
             }
@@ -773,6 +801,9 @@ private:
     std::atomic<float> load_{0.0f};             // result, share of real time
     std::atomic<bool> quit_{false}, prepared_{false};
     bool asked_ = false;
+    std::atomic<int> askedFor_{0};              // texts since the last pause
+    std::atomic<long long> askedFrom_{0}, askedLast_{0};
+    int openings_ = 0;
     std::atomic<bool> taking_{false};
     std::atomic<int> screensDone_{0}, screensAll_{0};
     long long takingSince_ = 0;

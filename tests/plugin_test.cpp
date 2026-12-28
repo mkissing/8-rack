@@ -116,6 +116,7 @@ int main(int argc, char** argv)
         Plugin p(entry);
         const bool ready = p.until([&] { return p.state(kMessage, 8) == 6; });
         check(ready, "original screens taken over in the background, the display says so");
+        if (argc <= 3) check(p.text(kMessage) == "1 screens, 1 more when used", "and that a large one waits");
         p.dump("ready");
         std::this_thread::sleep_for(std::chrono::milliseconds(3200));
         p.select(1);
@@ -145,11 +146,13 @@ int main(int argc, char** argv)
         p.set(kAliasMore, 1.0f);
         p.rest();
         check(loaded && moved && p.text(kFarName + 22) == "Param 151" && p.text(kFar + 21) != "0.75", "parameters behind the first 128 can be moved and have names");
+        check(p.state(kSkin, 64) == 0 && p.until([&] { return p.state(kMessage, 8) == 6; }) && p.text(kMessage).find("2 of 2 screens in") == 0, "the effect with the large screen is used: now that is taken over too");
         {
             Plugin q(entry);
             std::vector<uint8_t> kept = p.save();
             q.send(effSetChunk, (VstIntPtr)kept.size(), 0, kept.data());
             check(q.until([&] { return q.text(kFar + 22) == "0.75"; }), "and are saved with the project");
+            check(q.state(kSkin, 64) > 0, "and the large screen is there");
         }
     }
 

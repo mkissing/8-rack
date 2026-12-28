@@ -21,6 +21,9 @@ struct ScreenJob
     std::vector<std::string> effects;                   // full paths of the effects' folders
     std::string run;                                    // tells this run of the MPC software from the ones before
     unsigned long long memory = 0;                      // bytes that decoded pictures may take
+    // The MPC builds every element of every screen each time it opens the rack, 0.1 ms each. Screens above the first
+    // number, and those that would take all together above the second, wait until their effect is used, see useScreen().
+    int elements = 1000, allElements = 6000;
     std::function<bool()> stop;                         // asked often
     std::function<void(int, int)> progress;             // screens done, effects with a screen; the first call says there is something to do
     std::function<void(const std::string&)> log;
@@ -35,6 +38,11 @@ void trialPassed(const std::string& rack);
 enum class Screens { kCurrent, kReady, kFailed, kStopped };
 
 Screens takeScreens(const ScreenJob& job);
+
+// Effects whose screens wait. To be called when such an effect is loaded: true when it waited, takeScreens() will bring
+// its screen now, and from then on always.
+std::vector<std::string> waitingScreens(const std::string& rack);
+bool useScreen(const std::string& rack, const std::string& effect);
 
 struct TakenScreen
 {

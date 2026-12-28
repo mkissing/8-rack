@@ -21,7 +21,7 @@
 namespace rack {
 namespace {
 
-constexpr const char* kFormat = "screens 2";            // change it when the result changes: everything is taken over anew
+constexpr const char* kFormat = "screens 3";            // change it when the result changes: everything is taken over anew
 constexpr size_t kMaxFile = 64u << 20, kMaxPicture = 256u << 20;
 constexpr int kMaxDepth = 64;
 constexpr int kPerKey = 8, kEffectPages = 22, kMaxPages = 28;   // the MPC takes 8 pages per function key and 32 in all, see assemble()
@@ -275,7 +275,35 @@ struct Taken
     std::vector<std::string> imports;
     std::vector<std::pair<int, int>> aliases;
     std::set<std::string> pictures;             // names on the shelf
+    int elements = 0;                           // that the MPC builds for it
 };
+
+// Counts what the pages are made of. A part that is used twice is built twice.
+int countElements(const Taken& t)
+{
+    constexpr long long kMost = 1000000;
+    std::map<std::string, const Json*> parts;
+    std::map<std::string, long long> known;
+    for (const Json& p : t.parts) parts[p.at("key").text] = &p.at("value");
+    std::function<long long(const std::string&, int)> count = [&](const std::string& name, int depth) -> long long {
+        const auto part = parts.find(name);
+        if (part == parts.end() || depth > 50) return 1;
+        const auto before = known.find(name);
+        if (before != known.end()) return before->second;
+        long long sum = 0;
+        if (const Json* children = part->second->find("componentsData"))
+            for (const Json& c : children->list)
+            {
+                const Json* data = c.find("componentData");
+                const Json* type = data != nullptr ? data->find("type") : nullptr;
+                sum = std::min(kMost, sum + (type != nullptr ? count(type->text, depth + 1) : 1));
+            }
+        return known[name] = sum;
+    };
+    long long all = 0;
+    for (const std::string& p : t.pages) all = std::min(kMost, all + count(p, 0));
+    return (int)all;
+}
 
 // All pictures lie in one folder, named after what is in them, so the same picture of two effects is there once.
 struct Shelf
@@ -390,6 +418,7 @@ public:
         }
         if (out_.pages.empty()) throw Unfit("has no pages");
         if ((int)out_.pages.size() > kMaxPages) throw Unfit("has " + std::to_string(out_.pages.size()) + " pages");
+        out_.elements = countElements(out_);
         return std::move(out_);
     }
 
@@ -704,6 +733,32 @@ private:
 
 } // namespace
 
+std::set<std::string> lines(const std::string& path)
+{
+    std::set<std::string> out;
+    std::string text;
+    if (read(path, text)) { std::istringstream in(text); for (std::string l; std::getline(in, l);) if (!l.empty()) out.insert(l); }
+    return out;
+}
+
+std::vector<std::string> waitingScreens(const std::string& rack)
+{
+    const std::set<std::string> all = lines(rack + "/Content/screens.waiting");
+    return {all.begin(), all.end()};
+}
+
+bool useScreen(const std::string& rack, const std::string& effect)
+{
+    const std::string file = rack + "/Content/screens.used";
+    if (!lines(rack + "/Content/screens.waiting").count(effect)) return false;
+    std::set<std::string> used = lines(file);
+    if (!used.insert(effect).second) return false;      // asked for already
+    std::string text;
+    for (const std::string& u : used) text += u + "\n";
+    try { save(file, text); } catch (const std::exception&) { return false; }
+    return true;
+}
+
 Screens takeScreens(const ScreenJob& job)
 {
     const std::string content = job.rack + "/Content/", skins = job.rack + "/Plugin Skins/";
@@ -718,6 +773,8 @@ Screens takeScreens(const ScreenJob& job)
         std::sort(effects.begin(), effects.end());
         std::string state = std::string(kFormat) + "\n", before;
         for (const auto& e : effects) state += e.first + "\n";
+        const std::set<std::string> used = lines(content + "screens.used");
+        for (const std::string& u : used) state += "used\t" + u + "\n";
         const bool known = read(content + "screens.txt", before);
         std::string tuiNow, listNow;
         const bool fits = read(skins + "TUI.json", tuiNow) && read(content + "skins.txt", listNow) && listNow.compare(0, 17, hash(tuiNow) + "\n") == 0;
@@ -758,14 +815,30 @@ Screens takeScreens(const ScreenJob& job)
             }
             catch (const Unfit& u) { if (round == 0) job.log("  screen of " + name + " left out: " + u.what()); }
         }
+        // Which screens wait until their effect is used: the ones that make opening the rack slow.
+        std::string waiting;
+        std::stable_sort(taken.begin(), taken.end(), [](const Taken& a, const Taken& b) { return a.elements < b.elements; });
+        long long elements = 0;
+        int waits = 0;
+        taken.erase(std::remove_if(taken.begin(), taken.end(), [&](const Taken& t) {
+            if (used.count(t.folder)) return false;
+            if (t.elements <= job.elements && elements + t.elements <= job.allElements) { elements += t.elements; return false; }
+            if (round == 0) job.log("  screen of " + t.folder + " waits until the effect is used: " + std::to_string(t.elements) + " elements");
+            waiting += t.folder + "\n";
+            ++waits;
+            return true;
+        }), taken.end());
         std::set<std::string> all;
         auto weight = [&](const std::set<std::string>& names) {       // of the pictures that are not there yet
             unsigned long long sum = 0;
             for (const std::string& n : names) if (!all.count(n)) sum += shelf.pictures[n].memory;
             return sum;
         };
-        // The small ones first, so that as many as possible fit.
-        std::stable_sort(taken.begin(), taken.end(), [&](const Taken& a, const Taken& b) { return weight(a.pictures) < weight(b.pictures); });
+        // Those that were waited for come first, then the small ones, so that as many as possible fit.
+        std::stable_sort(taken.begin(), taken.end(), [&](const Taken& a, const Taken& b) {
+            const bool first = used.count(a.folder) != 0, second = used.count(b.folder) != 0;
+            return first != second ? first : weight(a.pictures) < weight(b.pictures);
+        });
         std::vector<std::string> lists;
         std::vector<Taken> chosen;
         unsigned long long memory = 0, disk = 0;
@@ -785,6 +858,9 @@ Screens takeScreens(const ScreenJob& job)
             }
             catch (const Unfit& u) { lists.resize(had); if (round == 0) job.log("  screen of " + t.folder + " left out: " + u.what()); }
         }
+        // By number of pages: the effects without a certain page then stand in one row, and what they show there
+        // instead is needed only once. The MPC builds every element of the screen when it opens it.
+        std::stable_sort(chosen.begin(), chosen.end(), [](const Taken& a, const Taken& b) { return a.pages.size() < b.pages.size(); });
         const Result r = assemble(job, chosen, lists);
 
         struct statvfs drive;
@@ -804,10 +880,10 @@ Screens takeScreens(const ScreenJob& job)
         // Everything is on the drive before the first old file gives way.
         state += job.run;
         const std::string trial = "\n" + std::to_string(memory);
-        const std::pair<std::string, const std::string*> files[] = {{content + "screens.trial", &trial}, {skins + "Q-Links.json", &r.qlinks}, {content + "skins.txt", &r.list}, {skins + "TUI.json", &r.tui}, {content + "screens.txt", &state}};
+        const std::pair<std::string, const std::string*> files[] = {{content + "screens.trial", &trial}, {content + "screens.waiting", &waiting}, {skins + "Q-Links.json", &r.qlinks}, {content + "skins.txt", &r.list}, {skins + "TUI.json", &r.tui}, {content + "screens.txt", &state}};
         for (const auto& f : files) save(f.first + ".new", *f.second);
         for (const auto& f : files) if (std::rename((f.first + ".new").c_str(), f.first.c_str()) != 0) throw Trouble("cannot replace " + f.first);
-        job.log("SCREENS of " + std::to_string(chosen.size()) + " of " + std::to_string(effects.size()) + " effects taken over, pictures " + std::to_string(memory >> 20) + " MB");
+        job.log("SCREENS of " + std::to_string(chosen.size()) + " of " + std::to_string(effects.size()) + " effects taken over, " + std::to_string(waits) + " wait, pictures " + std::to_string(memory >> 20) + " MB");
         return Screens::kReady;
         }
         catch (const Again&) {}         // ends: each round marks a picture that stays whole
@@ -816,7 +892,7 @@ Screens takeScreens(const ScreenJob& job)
     catch (const std::exception& e)
     {
         job.log(std::string("SCREENS not taken over: ") + e.what());
-        for (const char* f : {"Content/screens.trial.new", "Plugin Skins/Q-Links.json.new", "Content/skins.txt.new", "Plugin Skins/TUI.json.new", "Content/screens.txt.new"}) std::remove((job.rack + "/" + f).c_str());
+        for (const char* f : {"Content/screens.trial.new", "Content/screens.waiting.new", "Plugin Skins/Q-Links.json.new", "Content/skins.txt.new", "Plugin Skins/TUI.json.new", "Content/screens.txt.new"}) std::remove((job.rack + "/" + f).c_str());
         return Screens::kFailed;
     }
     return Screens::kStopped;
@@ -839,7 +915,7 @@ bool startScreens(const std::string& rack, const std::string& run)
         const Json base = Parser(text).all();
         save(skins + "Q-Links.json", written(base.at("qlinks")));
         save(skins + "TUI.json", written(base.at("tui")));
-        for (const char* f : {"skins.txt", "screens.txt", "screens.trial"}) std::remove((content + f).c_str());
+        for (const char* f : {"skins.txt", "screens.txt", "screens.waiting", "screens.trial"}) std::remove((content + f).c_str());
         return false;
     }
     catch (const std::exception&) { return true; }      // the drive cannot be written: nothing new gets there either

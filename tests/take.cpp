@@ -8,6 +8,11 @@
 
 int main(int argc, char** argv)
 {
+    if (argc > 2 && std::string(argv[1]) == "use")       // take use <rack folder> <effect> ...
+    {
+        for (int i = 3; i < argc; ++i) std::printf("%d\n", (int)rack::useScreen(argv[2], argv[i]));
+        return 0;
+    }
     if (argc < 5) return 2;
     rack::ScreenJob job;
     job.rack = argv[1];

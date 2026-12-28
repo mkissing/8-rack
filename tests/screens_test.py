@@ -112,7 +112,7 @@ effect("J - VST - Named", size=(30, 30), extra={"componentData": {"type": "Label
 effect("K - VST - Many", choices=range(100), size=(31, 31)); effect("L - VST - Twice", choices=(1, 1), size=(32, 32))
 before = snapshot()
 start, shown, result, out = run()
-check(start == 1 and shown == 0 and result == "ready" and taken() == ["A", "F", "J", "K", "L"], "takes what fits, leaves out the rest")
+check(start == 1 and shown == 0 and result == "ready" and taken() == ["F", "J", "K", "L", "A"], "takes what fits, leaves out the rest")
 check(out.count("left out") == 7 and "PROGRESS 0 of 12" in out and "PROGRESS 5 of 12" in out, "names what was left out")
 check(snapshot() == before, "the effects are untouched")
 tui = read(SKINS, "TUI.json")
@@ -122,7 +122,7 @@ check(len(set(pictures)) == 5 and all(os.path.isfile(os.path.join(SKINS, p)) for
 check('"value":"Parameter 56"' in tui, "controls lead to the effect")
 check('"type":"Value","handleName":"Parameter 183"' in tui and "/usr/share/Akai/x.json" in page["componentDefinitions"]["importFiles"], "parameter names and the MPC's own parts work")
 keys = [c["key"] for c in page["replacementStrings"]]
-check(len(keys) == len(set(keys)) and read(CONTENT, "skins.txt").splitlines()[1:3] == ["A - VST - Good\t0=7", "F - VST - Fine\t0=7,1=9"], "effects share lists of choices, one effect never uses one twice")
+check(len(keys) == len(set(keys)) and read(CONTENT, "skins.txt").splitlines()[1::4] == ["F - VST - Fine\t0=7,1=9", "A - VST - Good\t0=7"], "effects share lists of choices, one effect never uses one twice")
 check(not re.search(r"RangedEnabling/(\d+)/\1/", tui), "no range of a single step: the MPC hides it")
 tabs = [t for t in page["tabs"] if t["tabName"] == "EFFECT"]
 once = True
@@ -133,8 +133,8 @@ for sub, t in enumerate(tabs):
         for k in range(int(rule[1]), int(rule[2] if rule[0] == "RangedEnabling" else rule[1]) + 1):
             once, seen[k] = once and k not in seen, i["componentData"]["type"]
     names = {d["key"] for d in page["componentDefinitions"]["localComponentDefinitions"]}
-    once = once and sorted(seen) == list(range(6)) and set(seen.values()) <= names and seen[0] == "controls %d" % sub and (seen[1] != seen[0])
-    once = once and (seen[2] == seen[0]) == (sub > 0)
+    once = once and sorted(seen) == list(range(6)) and set(seen.values()) <= names and seen[0] == "controls %d" % sub and seen[5] != seen[0]
+    once = once and (seen[1] == seen[0]) == (sub > 0)
 links = json.loads(read(SKINS, "Q-Links.json"))["Screen Mode Q-Links"]["map"]
 check(len(tabs) == 3 and once and [t["tabName"] for t in page["tabs"]].index("EFFECT") == 1, "every effect has exactly one screen on each page of EFFECT")
 check(sorted((t["fnKeyIndex"] + 1, t["fnKeySubIndex"] + 1) for t in page["tabs"]) == sorted((m["Tab"], m["SubTab"]) for m in links), "every page has its Q-Links")
@@ -144,7 +144,7 @@ check(not [f for f in snapshot(True) if f.endswith(".new") or f.endswith("busy")
 check(run()[1:3] == (5, "current"), "second start: nothing to do")
 shutil.rmtree(os.path.join(ROOT, "VST2 Plugins", "F - VST - Fine")); effect("M - VST - New", tone=9)
 old = set(os.listdir(os.path.join(SKINS, "fx")))
-check(run()[2] == "ready" and taken() == ["A", "M", "J", "K", "L"], "effects come and go")
+check(run()[2] == "ready" and taken() == ["M", "J", "K", "L", "A"], "effects come and go")
 check(run()[2] == "current" and old <= set(os.listdir(os.path.join(SKINS, "fx"))), "a rack that is still open keeps its pictures")
 os.remove(os.path.join(CONTENT, "screens.trial"))       # what trialPassed() does
 check(run("2")[2] == "current" and len(os.listdir(os.path.join(SKINS, "fx"))) == 5, "the next run cleans up")
@@ -230,7 +230,39 @@ tabs = [(t["tabName"], t["fnKeyIndex"], t["fnKeySubIndex"]) for t in page["tabs"
 check(len(tabs) == 32 and len(set(t[1:] for t in tabs)) == 32 and max(t[2] for t in tabs) == 7 and tabs == sorted(tabs, key=lambda t: t[1:]), "no more pages than the MPC takes")
 where = [t["tabName"] for t in page["tabs"] for i in t["componentDefinition"]["componentsData"] if re.search(r" page \d+$", i["componentData"]["type"]) and i["bounds"]["additionalInvalidatingHandles"][0].split("/")[1] == str(taken().index("E") + 1)]
 check([where.count(n) for n in ("EFFECT", "EFFECT 2", "EFFECT 3", "CONTROLS")] == [8, 8, 6, 6], "all 28 pages of an effect can be reached")
+check(all([i["componentData"]["type"] for i in t["componentDefinition"]["componentsData"]].count(n) <= 1 for t in page["tabs"] if t["tabName"] != "CHAIN" for n in parts if n.startswith(("controls", "no more"))),
+      "what stands in for a missing page is there only once")
 names = set(parts)
 check(all(i["componentData"]["type"] in names for t in page["tabs"] if t["tabName"].startswith("EFFECT") for i in t["componentDefinition"]["componentsData"]), "no page points to nowhere")
+
+# ----- Screens that make opening the rack slow wait until their effect is used
+shutil.rmtree(ROOT)
+install()
+
+
+def placed(n):      # a part with n elements
+    return {"componentsData": [{"componentData": {"type": "Image", "name": "i%d" % i}} for i in range(n)]}
+
+
+def large(name, n, tone, twice=False):
+    kind = {"componentData": {"type": "group"}}
+    text = {"pageData": {"componentDefinitions": {"localComponentDefinitions": [{"key": "group", "value": placed(n)}]},
+                         "tabs": [{"tabName": "X", "componentDefinition": {"image": "a.png", "componentsData": [kind] * (2 if twice else 1)}}]}}
+    effect(name, text=json.dumps(text), tone=tone)
+
+
+large("A - VST - Small", 10, 1); large("B - VST - Just", 1000, 2); large("C - VST - Heavy", 501, 3, True)
+for i in range(6):
+    large("%s - VST - Many" % "DEFGHI"[i], 900, 10 + i)
+out = run()
+waiting = read(CONTENT, "screens.waiting").splitlines()
+check(out[2] == "ready" and sorted(taken()) == list("ADEFGHI") and waiting == ["B - VST - Just", "C - VST - Heavy"], "heavy screens wait, and so do those that are too much together")
+check(out[3].count("waits until the effect is used") == 2 and "1002 elements" in out[3], "says so, a part that is used twice counts twice")
+check(run()[2] == "current", "nothing to do until one is used")
+used = subprocess.run([os.path.join(WORK, "take"), "use", RACK, "A - VST - Small", "C - VST - Heavy", "C - VST - Heavy", "X - VST - Unknown"], stdout=subprocess.PIPE, universal_newlines=True).stdout.split()
+check(used == ["0", "1", "0", "0"], "only a waiting screen is asked for, and once")
+out = run()
+check(out[2] == "ready" and sorted(taken()) == list("ACDEFGHI") and read(CONTENT, "screens.waiting").splitlines() == ["B - VST - Just"], "used once: it comes along, no other one gives way")
+check(run("2")[2] == "current" and "C" in taken(), "and stays")
 print("Result: %d of %d passed" % (sum(results), len(results)))
 sys.exit(0 if all(results) else 1)
