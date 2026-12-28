@@ -134,6 +134,8 @@ int main(int argc, char** argv)
         check(p.state(kView, 2) == 1, "tapping an empty slot opens the list");
         p.tap(kCancel);
         check(p.state(kView, 2) == 0 && p.fill(1) == kEmpty, "cancel leaves the slot empty");
+        p.set(kMix + 1, 0.3f); p.rest();
+        check(p.text(kMix + 1) == "100 %", "dry/wet of an empty slot stays at 100 %");
         p.tap(kBrowse);
         check(p.pick(two) && p.text(kFill + 1) == two, "second effect behind it");
         p.set(kMix + 1, 0.4f); p.set(kBand + 1, 2.0f / 3.0f); p.set(kOn, 0.0f); p.set(kLevel, 0.25f);

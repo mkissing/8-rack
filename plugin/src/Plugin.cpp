@@ -29,7 +29,7 @@ const char* const kFileKey = "file32";
 #else
 const char* const kFileKey = "fileNative";  // tests on the computer only
 #endif
-constexpr const char* kVersion = "0.9.0";
+constexpr const char* kVersion = "0.9.1";
 constexpr const char* kName = "8-Rack";         // also in plugin.json, from where the pictures and scripts take it
 constexpr const char* kLogName = "8-Rack-Log.txt";
 constexpr const char* kBlockedName = "8-Rack-Blocked.txt";      // effects that crashed while loading, one folder per line
@@ -64,7 +64,7 @@ public:
         i.name = kName;
         i.vendor = "nocolorsleft";
         i.uniqueId = MPC_FOURCC('N', 'l', '8', 'R');
-        i.version = 90;
+        i.version = 91;
         return i;
     }
 
@@ -158,7 +158,11 @@ public:
             const float truth = index < kPick || index >= kUse ? shown_[index].load(std::memory_order_relaxed) : value;
             if (value != truth) setNormalised(index, truth);
         }
-        else if (index >= kMix) at(index - kMix).setMix(value);
+        else if (index >= kMix)
+        {   // a Q-Link reaches empty slots too; the next effect there must not start with a forgotten dry/wet
+            if (shown_[kFill + index - kMix].load(std::memory_order_relaxed) >= 0.2f) at(index - kMix).setMix(value);
+            else if (value != at(index - kMix).mix()) setNormalised(index, at(index - kMix).mix());
+        }
         else if (index >= kOn) at(index - kOn).setOn(value >= 0.5f);
         else if (index == kLevel) at(selected_.load()).setLevel(value * rack::kMaxLevel);
         else if (index == kSelect)

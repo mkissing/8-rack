@@ -65,6 +65,22 @@ with open(os.path.join(skins, "TUI.json"), encoding="utf-8") as f:
     tui = f.read()
 check("Parameter 56" in tui and "fx2/a.png" in tui, "controls lead to the effect")
 check(not re.search(r"RangedEnabling/(\d+)/\1/", tui), "no range of a single step: the MPC hides it")
+page = json.loads(tui)["pageData"]
+parts = {d["key"]: d["value"] for d in page["componentDefinitions"]["localComponentDefinitions"]}
+with open(os.path.join(skins, "Q-Links.json"), encoding="utf-8") as f:
+    banks = {(m["Tab"], m["SubTab"]): set(m["Q-Links"].values()) for m in json.load(f)["Screen Mode Q-Links"]["map"]}
+touch, lost = 0, []
+for tab in page["tabs"]:
+    for i in tab["componentDefinition"]["componentsData"]:
+        kind, param = i["componentData"]["type"], int(i["handle remapping"]["map"][0]["value"].split()[1])
+        if kind in ("Knob", "Slider"):
+            lost.append(kind)       # would not bring the Q-Links along
+        if kind.startswith("touch ") and [a["handler"] for a in parts[kind]["actions"]] == ["Q-Link"]:
+            touch += 1
+            if param not in banks[tab["fnKeyIndex"] + 1, tab["fnKeySubIndex"] + 1] and param not in (3, 315, 316):
+                lost.append(param)
+check(touch > 140 and not lost, "touching a knob or fader brings the Q-Links to it")
+check(parts["effect list"].get("hideQLinkBounds") is True, "no Q-Link frame over the effect list")
 browse = [i["bounds"]["additionalInvalidatingHandles"] for i in json.loads(tui)["pageData"]["tabs"][0]["componentDefinition"]["componentsData"]
           if i["handle remapping"]["map"][0]["value"] == "Parameter 44"]
 check(all(["IndexedEnabling/0/2/Parameter 1", "IndexedEnabling/0/4/Parameter %d" % (24 + p), "IndexedEnabling/%d/8/Parameter 2" % p] in browse for p in range(8)),

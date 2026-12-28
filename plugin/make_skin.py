@@ -75,13 +75,28 @@ def tap(param, x, y, w, h, when=(), index=1, group=1):
     key(param, "hit_area", "hit_area", x, y, w, h, when, index, group)
 
 
+def turned(kind, data, param, x, y, w, h, when):
+    """A control that brings the Q-Links to itself when it is touched."""
+    global items
+    name = "touch %s %s %d %d" % (kind, data.get("thumbImage") or data.get("filmStrip"), w, h)
+    if all(d["key"] != name for d in defs):
+        outside, items = items, []
+        entry(kind, data, GUARD, 0, 0, w, h)
+        items[0]["handle remapping"]["map"] = []
+        inside = component("0", items)
+        inside["actions"] = [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Data", "additionalData": ""}]
+        defs.append({"key": name, "value": inside})
+        items = outside
+    entry(name, {"version": 1, "handleName": "Data"}, param, x, y, w, h, when)
+
+
 def fader(param, thumb, x, y, w, h, when=()):
-    entry("Slider", {"version": 2, "sliderType": "TrackAndThumb", "direction": "Horizontal", "thumbImage": thumb + ".png", "handleName": "Data"},
-          param, x, y, w, h, when)
+    turned("Slider", {"version": 2, "sliderType": "TrackAndThumb", "direction": "Horizontal", "thumbImage": thumb + ".png", "handleName": "Data"},
+           param, x, y, w, h, when)
 
 
 def rotary(param, strip, frames, x, y, size, when=()):
-    entry("Knob", {"version": 3, "knobType": "FilmStrip", "filmStrip": strip + ".png", "numFrames": frames, "invert": False,
+    turned("Knob", {"version": 3, "knobType": "FilmStrip", "filmStrip": strip + ".png", "numFrames": frames, "invert": False,
                    "dragOrientation": "Vertical", "handleName": "Data"}, param, x, y, size, size, when)
 
 
@@ -178,18 +193,22 @@ for i, (x, y, w, h) in enumerate(L.CROSS):
 for i in range(8):
     knob(i, *L.small(i), [CHAIN])
 
-picture("list.png", *page, [LIST])
+chain_items, items = items, []      # the list is a component of its own: the Q-Links do nothing there, so no frame either
+picture("list.png", *page)
 for p in range(8):
     x, y, w, h = L.LIST_HEAD
-    text("SELECT AN EFFECT FOR SLOT %d" % (p + 1), 36, INK, x + 20, y, w - 40, h, when=[LIST, at(SELECT, p, 8)], align="left", style="Bold")
-key(CANCEL, "cancel", "cancel", *L.CANCEL, [LIST])
+    text("SELECT AN EFFECT FOR SLOT %d" % (p + 1), 36, INK, x + 20, y, w - 40, h, when=[at(SELECT, p, 8)], align="left", style="Bold")
+key(CANCEL, "cancel", "cancel", *L.CANCEL)
 for i in range(12):
-    (x, y, w, h), there = L.row(i), [LIST, span(ITEMS, i + 1, 12, 13)]
+    (x, y, w, h), there = L.row(i), [span(ITEMS, i + 1, 12, 13)]
     text(None, 34, WHITE, x + 16, y, w - 30, h, PICK + i, there, "left")
     tap(PICK + i, x, y, w, h, there)
-key(PREV, "prev", "prev", *L.PREV, [LIST])
-text(None, 30, WHITE, *L.PAGE, ITEMS, [LIST])
-key(NEXT, "next", "next", *L.NEXT, [LIST])
+key(PREV, "prev", "prev", *L.PREV)
+text(None, 30, WHITE, *L.PAGE, ITEMS)
+key(NEXT, "next", "next", *L.NEXT)
+defs.append({"key": "effect list", "value": dict(component("0", items), version=4, repeats=1, hideQLinkBounds=True)})
+items = chain_items
+entry("effect list", {"version": 1, "handleName": "Data"}, GUARD, *page, [LIST])
 finish("CHAIN", 0, 0, [DIRECT + i for i in range(8)] + [MIX + p for p in range(8)],
        ["14 %d 1252 121" % (387 + 119 * r) for r in range(2)] + ["14 %d 1252 112" % (41 + 112 * r) for r in range(2)])
 
@@ -380,7 +399,9 @@ for p in range(8):
         key(BAND + p, *["strip_%s_%s" % (caption.lower(), state) for state in ("on", "off")], x + kx, y + ky, kw, kh, used, i, 4)
     picture("blank_strip.png", x, y, w, h, empty)
     text(str(p + 1), 30, SOFT, x, y + 40, w, 44, when=empty, style="Bold")
-finish("MASTER", 3, 0, [CROSS, CROSS + 1, -1, -1] + [BAND + p for p in range(8)], [])
+x, y, w, h = L.SPECTRUM
+finish("MASTER", 3, 0, [CROSS, CROSS + 1, -1, -1] + [BAND + p for p in range(8)] + [CROSS, CROSS + 1, -1, -1],
+       ["%d %d %d %d" % (x - 6, y - 4, w + 12, h + 6), "14 300 626 326", "641 300 625 326", "%d %d %d %d" % (x - 6, y - 4, w + 12, h + 6)])
 
 tui = {"pageData": {"version": 1, "componentDefinitions": {"version": 2, "importFiles": [], "localComponentDefinitions": defs},
                     "replacementStrings": [{"key": "Parameter %d" % SELECT, "value": ["Slot %d" % (p + 1) for p in range(8)]}] + [
