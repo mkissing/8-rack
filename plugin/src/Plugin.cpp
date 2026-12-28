@@ -29,7 +29,7 @@ const char* const kFileKey = "file32";
 #else
 const char* const kFileKey = "fileNative";  // tests on the computer only
 #endif
-constexpr const char* kVersion = "0.9.1";
+constexpr const char* kVersion = "0.9.3";
 constexpr const char* kName = "8-Rack";         // also in plugin.json, from where the pictures and scripts take it
 constexpr const char* kLogName = "8-Rack-Log.txt";
 constexpr const char* kBlockedName = "8-Rack-Blocked.txt";      // effects that crashed while loading, one folder per line
@@ -53,7 +53,8 @@ public:
            kOn, kMix = kOn + rack::kSlots, kFill = kMix + rack::kSlots, kPick = kFill + rack::kSlots,
            kBrowse = kPick + kPageSize, kCancel, kForward, kBack, kRemove, kPrev, kNext,
            kDirect, kDirectName = kDirect + kDirectCount, kBand = kDirectName + kDirectCount,
-           kCross = kBand + rack::kSlots, kAlias = kCross + 2, kAliasCount = 128, kUse = kAlias + kAliasCount, kShort = kUse + 3, kOpen = kShort + rack::kSlots, kAll = kOpen + rack::kSlots };       // only add at the end
+           kCross = kBand + rack::kSlots, kAlias = kCross + 2, kAliasCount = 128, kUse = kAlias + kAliasCount, kShort = kUse + 3, kAll = kShort + rack::kSlots };       // only add at the end
+    enum { kChain, kList };                             // values of kView
     enum { kFine, kFailed, kAbsent, kNoEffects, kCrashed, kMessages };    // values of kMessage, texts in make_skin.py
     enum { kEmpty, kLoaded, kMissing, kLoading };       // values of kFill
 
@@ -63,7 +64,7 @@ public:
         i.name = kName;
         i.vendor = "nocolorsleft";
         i.uniqueId = MPC_FOURCC('N', 'l', '8', 'R');
-        i.version = 92;
+        i.version = 93;
         return i;
     }
 
@@ -90,9 +91,7 @@ public:
         numbered("Choice %d", kAliasCount, 0.0f, false);
         for (const char* name : {"Low In Use", "Mid In Use", "High In Use"}) add(name, 0.0f, false);
         numbered("Short %d", rack::kSlots, 0.0f, false);
-        numbered("Open %d", rack::kSlots, 0.0f, false, true);      // a tap on an empty slot
         for (auto& p : pressed_) p.store(false);
-        for (auto& p : opened_) p.store(false);
         publish();
         worker_ = std::thread([this] { work(); });
     }
@@ -125,14 +124,7 @@ public:
     void parameterChanged(int index, float value) override      // any thread, also the audio thread
     {
         if (publisher_.load(std::memory_order_relaxed) == std::this_thread::get_id()) return;  // our own update of the screen
-        if (index >= kOpen)
-        {
-            const bool on = value >= 0.5f;
-            if (opened_[index - kOpen].exchange(on) == on) return;
-            tappedAt_.store(nowMs());
-            wanted_.store(index - kOpen);
-        }
-        else if (index >= kAlias && index < kUse)   // a control on an effect's own screen that has a list of choices
+        if (index >= kAlias && index < kUse)        // a control on an effect's own screen that has a list of choices
         {
             const Alias& a = aliases_[index - kAlias];
             if (a.param >= 0 && a.skin == skin_.load(std::memory_order_acquire)) setNormalised(kDirect + a.param, value);
@@ -150,6 +142,7 @@ public:
         }
         else if (index >= kDirect && index < kDirectName)
         {
+            if (locked_.load(std::memory_order_relaxed) && index < kDirect + kLinked) return;     // follow() puts the value back
             const int s = focus_.load(std::memory_order_acquire);
             if (s >= 0) rack_.slot(s).setParam(index - kDirect, value);
             turnedAt_.store(nowMs());
@@ -168,7 +161,8 @@ public:
         }
         else if (index >= kMix)
         {   // a Q-Link reaches empty slots too; the next effect there must not start with a forgotten dry/wet
-            if (shown_[kFill + index - kMix].load(std::memory_order_relaxed) >= 0.2f) at(index - kMix).setMix(value);
+            const bool empty = shown_[kFill + index - kMix].load(std::memory_order_relaxed) < 0.2f;
+            if (!empty && !locked_.load(std::memory_order_relaxed)) at(index - kMix).setMix(value);
             else if (value != at(index - kMix).mix()) setNormalised(index, at(index - kMix).mix());
         }
         else if (index >= kOn) at(index - kOn).setOn(value >= 0.5f);
@@ -183,7 +177,6 @@ public:
     bool formatValue(int index, float value, std::string& out) override      // answers at once, never waits for loading
     {
         char text[32];
-        if (index >= kOpen) return false;
         if (index >= kShort)
         {
             std::lock_guard<std::mutex> lock(texts_);
@@ -204,6 +197,7 @@ public:
         {
             const int s = focus_.load(std::memory_order_acquire);
             if (s < 0) out = "";
+            else if (index < kDirect + kLinked && locked_.load(std::memory_order_relaxed)) out = "locked";
             else if (index >= kDirectName) out = rack_.slot(s).paramName(index - kDirectName);
             else out = rack_.slot(s).paramText(index - kDirect);
             if (out.empty()) out = " ";
@@ -212,7 +206,7 @@ public:
         if (index >= kMix && index < kFill)
         {
             std::snprintf(text, sizeof(text), "%d %%", (int)std::lround(value * 100.0f));
-            out = text;
+            out = locked_.load(std::memory_order_relaxed) ? "locked" : text;
             return true;
         }
         if (index == kLevel)
@@ -247,6 +241,7 @@ public:
         end();
         log(ok ? "PROJECT LOADED: " + chain() : std::string("PROJECT: saved chain unreadable, nothing loaded"));
         for (int s : missing) log("  MISSING or not fitting: " + rack_.slot(s).key());
+        view_ = kChain;
         message_ = missing.empty() ? kFine : kAbsent;
         for (int s : missing) if (blocked(rack_.slot(s).key())) message_ = kCrashed;
         publish();
@@ -254,7 +249,8 @@ public:
     }
 
 private:
-    static constexpr int kNone = -1;
+    static constexpr int kNone = -1, kLinked = 8;      // kLinked: effect knobs on the Q-Links of CHAIN
+    static constexpr long long kListTime = 60000;      // ms
 
     void add(const char* name, float value, bool automatable, bool button = false)
     {
@@ -464,7 +460,8 @@ private:
         skin_.store(skin, std::memory_order_release);
         alias();
         focus_.store(loaded ? rack_.slotAt(sel) : kNone, std::memory_order_release);
-        show(kView, 0, 2);          // unused since 0.9.2: the list is a page of its own, the MPC turns to it
+        show(kView, view_, 2);
+        locked_.store(view_ == kList);
         show(kMessage, message_ == kFine && effects_.empty() ? (int)kNoEffects : message_, kMessages);
         show(kSelect, sel, rack::kSlots);
         show(kCount, count, kDirectCount + 1);
@@ -516,6 +513,7 @@ private:
         const rack::FoundPlugin& p = effects_[(size_t)i];
         const int sel = selected_.load();
         rack::Slot& slot = at(sel);
+        view_ = kChain;
         if (blocked(p.folder)) { message_ = kCrashed; return; }
         loadingAt_ = sel;
         publish();
@@ -542,13 +540,19 @@ private:
         if (nowMs() - tappedAt_.load() >= 60)
         {
             if (tap != kNone) tap_.compare_exchange_strong(tap, kNone);
-            if (tap != kNone || want != sel) { changed = true; message_ = kFine; }
-            if (want != sel) selected_.store(want);
+            if (tap != kNone || want != sel) { changed = true; message_ = kFine; listAt_ = nowMs(); }
+            if (want != sel)
+            {
+                selected_.store(want);
+                view_ = at(want).key().empty() ? kList : kChain;
+            }
             else if (tap >= kPick && tap < kBrowse)
             {
                 const int i = page_ * kPageSize + tap - kPick;
-                if (i < (int)effects_.size()) load(i);
+                if (view_ == kList && i < (int)effects_.size()) load(i);
             }
+            else if (tap == kBrowse) view_ = kList;
+            else if (tap == kCancel) view_ = kChain;
             else if (tap == kPrev) --page_;
             else if (tap == kNext) ++page_;
             else if ((tap == kForward && sel > 0) || (tap == kBack && sel < rack::kSlots - 1))
@@ -569,6 +573,8 @@ private:
                 slot.setBand(rack::kFull);
             }
         }
+        // Someone may have left the list open and gone to another page: the lock must not last.
+        if (view_ == kList && nowMs() - listAt_ >= kListTime) { view_ = kChain; changed = true; }
         if (changed) { publish(); dirty_ = true; changedAt_.store(nowMs()); }
         follow();
         measure();
@@ -635,7 +641,11 @@ private:
     rack::Rack rack_;
 
     std::mutex loading_;                        // worker and project loading; never taken for a text or for saving
-    int page_ = 0, loadingAt_ = kNone;
+    long long listAt_ = 0;                     // last tap while the list was open
+    // The Q-Links belong to the page and go on turning the chain behind the list. The plugin cannot tell them from
+    // automation, so while the list is open it takes neither for what they reach: dry/wet and the first knobs.
+    std::atomic<bool> locked_{false};
+    int view_ = kChain, page_ = 0, loadingAt_ = kNone;
     int message_ = kFine;
     bool dirty_ = false;
     long long redrawnAt_ = 0, followedAt_ = 0;
@@ -652,7 +662,7 @@ private:
     std::atomic<int> tap_{kNone};
     std::atomic<long long> tappedAt_{0};
     std::atomic<float> shown_[kAll] = {};      // what the display parameters have to say
-    std::atomic<bool> pressed_[kDirect - kPick], opened_[rack::kSlots];
+    std::atomic<bool> pressed_[kDirect - kPick];
     std::atomic<long long> changedAt_{0};
     long long measuredFor_ = 0;                 // worker only
     std::atomic<bool> measuring_{false};        // while true, the next two belong to the audio thread

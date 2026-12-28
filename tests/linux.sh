@@ -9,7 +9,7 @@ FROM debian:trixie-slim
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends g++ python3
 D
 LIB="poc/h2/build/Multirack - VST - Rack H2 Test/VST/rack-h2-test-arm64.so"
-cd "$H"; FILES=(host-core mpc-adapter tests/*.sh tests/*.py tests/*.cpp tests/*.h plugin/src plugin/*.py plugin/art)
+cd "$H"; FILES=(host-core mpc-adapter tests/*.sh tests/*.py tests/*.cpp tests/*.h plugin/src plugin/*.py plugin/plugin.json plugin/art)
 [ -d poc/h2 ] && FILES+=(poc/h2/src poc/h2/plugin.json)
 RACK=$(find plugin/build -path "* - VST - *" -name "*-arm64.so" 2>/dev/null | head -1)
 [ -f "$LIB" ] && FILES+=("$LIB")

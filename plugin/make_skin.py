@@ -25,7 +25,7 @@ OUT, CONTENT = os.path.join(TARGET, "skins"), os.path.join(TARGET, "Content")
 GUARD, VIEW, SELECT, LEVEL, MESSAGE, COUNT, SKIN, ITEMS = range(8)
 ON, MIX, FILL, PICK = 8, 16, 24, 32
 BROWSE, CANCEL, FORWARD, BACK, REMOVE, PREV, NEXT = range(44, 51)
-DIRECT, NAMES, DIRECTS, SKINS, BAND, CROSS, ALIAS, ALIASES, USE, SHORT, OPEN = 51, 179, 128, 64, 307, 315, 317, 128, 445, 448, 456
+DIRECT, NAMES, DIRECTS, SKINS, BAND, CROSS, ALIAS, ALIASES, USE, SHORT = 51, 179, 128, 64, 307, 315, 317, 128, 445, 448
 WHITE, SOFT, INK, DARK, OFF = "fff2f2ec", "ffaeaeaa", "ff161618", "ff2f3033", "ff8a8a88"
 
 defs, items, tid = [], [], 0
@@ -73,25 +73,6 @@ def key(param, on, off, x, y, w, h, when=(), index=1, group=1):
 
 def tap(param, x, y, w, h, when=(), index=1, group=1):
     key(param, "hit_area", "hit_area", x, y, w, h, when, index, group)
-
-
-def turn(on, off, to, x, y, w, h):
-    """A key that turns to the chain (0) or the list of effects (1). The MPC does that, the plugin does not hear of it."""
-    key(GUARD, on, off, x, y, w, h, (), to, 2)
-    items[-1]["handle remapping"]["map"][0]["value"] = "CurrentSubTab"
-
-
-def touched(name, param, place, when, draw):
-    """An area that works like a tap on param and turns to the other page of CHAIN as well."""
-    global items
-    outside, items = items, []
-    draw()
-    inside = component("0", items)
-    inside["actions"] = [{"version": 1, "onAction": "Mouse Down", "handler": "Toggle Switch", "handleName": handle, "additionalData": ""}
-                         for handle in ("Parameter %d" % param, "CurrentSubTab")]       # in this order: the page goes away
-    defs.append({"key": name, "value": inside})
-    items = outside
-    entry(name, {"version": 1, "handleName": "Data"}, GUARD, *place, when)
 
 
 def turned(kind, data, param, x, y, w, h, when):
@@ -161,70 +142,77 @@ def finish(name, key, sub, qlinks, rows):
     items = []
 
 
-# ----- CHAIN: the chain, and as its second page the list of effects. A page of its own because the Q-Links belong to
-# the page: over the chain they went on turning what the list covered, and the MPC drew their frame around it.
+# ----- CHAIN: the chain, and in its place the list of effects
+CHAIN, LIST = at(VIEW, 0, 2), at(VIEW, 1, 2)
 page = (0, 0) + L.SIZE
-picture("chain.png", *page)
+picture("chain.png", *page, [CHAIN])
 for p in range(8):
     x, y, w, h = L.slot(p)
-    used, empty = [span(FILL + p, 1, 2, 4)], [at(FILL + p, 0, 4)]
+    used, empty = [CHAIN, span(FILL + p, 1, 2, 4)], [CHAIN, at(FILL + p, 0, 4)]
     sx, sy, sw, sh = L.SCREEN
     picture("blank%d.png" % (p % 2), x, y, w, h, empty)
     text(str(p + 1), 28, SOFT, x + 32, y + 14, 26, 36, when=empty, style="Bold")
-    picture("screen_lit.png", x + sx - 2, y + sy - 2, sw + 4, sh + 4, [at(SELECT, p, 8), span(FILL + p, 1, 3, 4)])
-    text(None, 24, INK, x + sx + 8, y + sy, sw - 10, sh, FILL + p, [at(SELECT, p, 8), span(FILL + p, 1, 3, 4)], "left", "Bold")
+    text(None, 25, WHITE, x + 62, y + 14, 200, 36, FILL + p, empty, "left")
+    picture("screen_lit.png", x + sx - 2, y + sy - 2, sw + 4, sh + 4, [CHAIN, at(SELECT, p, 8), span(FILL + p, 1, 3, 4)])
+    text(None, 24, INK, x + sx + 8, y + sy, sw - 10, sh, FILL + p, [CHAIN, at(SELECT, p, 8), span(FILL + p, 1, 3, 4)], "left", "Bold")
     for first, last in ((0, p - 1), (p + 1, 7)):
         if first <= last:
-            text(None, 24, WHITE, x + sx + 8, y + sy, sw - 10, sh, FILL + p, [span(SELECT, first, last, 8), span(FILL + p, 1, 3, 4)], "left")
+            text(None, 24, WHITE, x + sx + 8, y + sy, sw - 10, sh, FILL + p, [CHAIN, span(SELECT, first, last, 8), span(FILL + p, 1, 3, 4)], "left")
     fx, fy, fw, fh = L.FADER
     for i, name in enumerate(("low", "mid", "high")):
         picture("sign_%s.png" % name, x + 178, y + 46, 54, 24, used + [at(BAND + p, i + 1, 4)])
     text(None, 24, WHITE, x + 232, y + 44, 61, 27, MIX + p, used, "right")
-    picture("chosen.png", x, y, w, h, [at(SELECT, p, 8)])
-    tap(SELECT, x, y, w, 46, [span(FILL + p, 1, 3, 4)], p, 8)
-    touched("open %d" % (p + 1), OPEN + p, (x, y, w, h), empty, lambda: text(None, 25, WHITE, 62, 14, 200, 36, FILL + p, (), "left"))
+    picture("chosen.png", x, y, w, h, [CHAIN, at(SELECT, p, 8)])
+    tap(SELECT, x, y, w, 46, [CHAIN], p, 8)
+    tap(SELECT, x, y + 46, w, h - 46, empty, p, 8)
+    # Tapping what is selected already changes no value, so the plugin would never hear of it: slot 1 after the start.
+    tap(BROWSE, x, y, w, h, empty + [at(SELECT, p, 8)])
     px, py, pw, ph = L.POWER
     key(ON + p, "on", "off", x + px, y + py, pw, ph, used)
     fader(MIX + p, "fader", x + fx, y + fy, fw, fh, used)
-turn("key0", "key0", 1, *L.key(0))
-for n, param in enumerate((FORWARD, BACK, REMOVE), 1):
-    key(param, "key%d" % n, "key%d" % n, *L.key(n))
-fader(LEVEL, "fader_level", *L.LEVEL_FADER, [has(0)])
-text(None, 22, WHITE, 1177, L.LEVEL[1], 74, L.LEVEL[3], LEVEL, [has(0)])
+for n, param in enumerate((BROWSE, FORWARD, BACK, REMOVE)):
+    key(param, "key%d" % n, "key%d" % n, *L.key(n), [CHAIN])
+fader(LEVEL, "fader_level", *L.LEVEL_FADER, [CHAIN, has(0)])
+text(None, 22, WHITE, 1177, L.LEVEL[1], 74, L.LEVEL[3], LEVEL, [CHAIN, has(0)])
 
 # The selected effect, and the band it works on. A message takes the place of the name.
 x, y, w, h = L.NAME
-heading(x + 14, y, h, 27, [at(MESSAGE, 0, 5)], w - 50)
-picture("message.png", x, y, w, h, [span(MESSAGE, 1, 4, 5)])
+heading(x + 14, y, h, 27, [CHAIN, at(MESSAGE, 0, 5)], w - 50)
+picture("message.png", x, y, w, h, [CHAIN, span(MESSAGE, 1, 4, 5)])
 for i, line in enumerate(("CAN'T LOAD THIS EFFECT. Pick another.", "EFFECT MISSING. Its settings are kept.", "NO EFFECTS FOUND on the drives.",
                           "BLOCKED. It crashed the MPC before.")):
-    text(line, 24, INK, x + 12, y, w - 18, h, when=[at(MESSAGE, i + 1, 5)], align="left", style="Bold")
+    text(line, 24, INK, x + 12, y, w - 18, h, when=[CHAIN, at(MESSAGE, i + 1, 5)], align="left", style="Bold")
 for i, (caption, bx, bw) in enumerate(L.BANDS):
     names = ["band_%s_%s" % (caption.lower(), state) for state in ("on", "off")]
-    picture(names[1] + ".png", bx, L.BAND_Y, bw, L.BAND_H)
+    picture(names[1] + ".png", bx, L.BAND_Y, bw, L.BAND_H, [CHAIN])
     for p in range(8):
-        key(BAND + p, *names, bx, L.BAND_Y, bw, L.BAND_H, [at(SELECT, p, 8), span(FILL + p, 1, 2, 4)], i, 4)
+        key(BAND + p, *names, bx, L.BAND_Y, bw, L.BAND_H, [CHAIN, at(SELECT, p, 8), span(FILL + p, 1, 2, 4)], i, 4)
 for i, (x, y, w, h) in enumerate(L.CROSS):
-    rotary(CROSS + i, "knob_small", L.CROSS_FRAMES, x + 1, y + 1, L.CROSS_KNOB)
-    text(None, 23, WHITE, x + 62, y + 9, w - 64, h - 18, CROSS + i)
+    rotary(CROSS + i, "knob_small", L.CROSS_FRAMES, x + 1, y + 1, L.CROSS_KNOB, [CHAIN])
+    text(None, 23, WHITE, x + 62, y + 9, w - 64, h - 18, CROSS + i, [CHAIN])
 for i in range(8):
-    knob(i, *L.small(i))
+    knob(i, *L.small(i), [CHAIN])
 
-finish("CHAIN", 0, 0, [DIRECT + i for i in range(8)] + [MIX + p for p in range(8)],
-       ["14 %d 1252 121" % (387 + 119 * r) for r in range(2)] + ["14 %d 1252 112" % (41 + 112 * r) for r in range(2)])
-
+# The Q-Links stay with the page, so the plugin locks them while the list is open. On the Live III hideQLinkBounds does
+# not hide their frame here, and a page of its own for the list (0.9.2) could not be opened by tapping an empty slot.
+chain_items, items = items, []
 picture("list.png", *page)
 for p in range(8):
     x, y, w, h = L.LIST_HEAD
     text("SELECT AN EFFECT FOR SLOT %d" % (p + 1), 36, INK, x + 20, y, w - 40, h, when=[at(SELECT, p, 8)], align="left", style="Bold")
-turn("cancel", "cancel", 0, *L.CANCEL)
+key(CANCEL, "cancel", "cancel", *L.CANCEL)
 for i in range(12):
     (x, y, w, h), there = L.row(i), [span(ITEMS, i + 1, 12, 13)]
-    touched("pick %d" % (i + 1), PICK + i, (x, y, w, h), there, lambda: text(None, 34, WHITE, 16, 0, w - 30, h, PICK + i, (), "left"))
+    text(None, 34, WHITE, x + 16, y, w - 30, h, PICK + i, there, "left")
+    tap(PICK + i, x, y, w, h, there)
 key(PREV, "prev", "prev", *L.PREV)
 text(None, 30, WHITE, *L.PAGE, ITEMS)
 key(NEXT, "next", "next", *L.NEXT)
-finish("CHAIN", 0, 1, [], [])      # no Q-Links here
+defs.append({"key": "effect list", "value": dict(component("0", items), version=4, repeats=1, hideQLinkBounds=True)})
+items = chain_items
+entry("effect list", {"version": 1, "handleName": "Data"}, GUARD, *page, [LIST])
+finish("CHAIN", 0, 0, [DIRECT + i for i in range(8)] + [MIX + p for p in range(8)],
+       ["14 %d 1252 121" % (387 + 119 * r) for r in range(2)] + ["14 %d 1252 112" % (41 + 112 * r) for r in range(2)])
 
 # ----- EFFECT: the effect's own screen, where one was taken over
 shutil.rmtree(OUT, ignore_errors=True)

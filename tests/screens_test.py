@@ -44,6 +44,12 @@ def snapshot():
     return out
 
 
+plugin = os.path.dirname(TOOL)
+with open(os.path.join(plugin, "plugin.json")) as f:
+    version = json.load(f)["version"]
+with open(os.path.join(plugin, "src", "Plugin.cpp"), encoding="utf-8") as f:
+    source = f.read()
+check('kVersion = "%s"' % version in source and "i.version = %d;" % int(version.replace(".", "")) in source, "the same version everywhere")
 shutil.rmtree(ROOT, ignore_errors=True)
 os.makedirs(os.path.join(ROOT, "VST2 Plugins"))
 RACK = "maker - VST - Rack"
@@ -72,7 +78,7 @@ with open(os.path.join(skins, "Q-Links.json"), encoding="utf-8") as f:
 touch, lost = 0, []
 for tab in page["tabs"]:
     for i in tab["componentDefinition"]["componentsData"]:
-        kind, param = i["componentData"]["type"], int((i["handle remapping"]["map"][0]["value"].split() + [0])[1])
+        kind, param = i["componentData"]["type"], int(i["handle remapping"]["map"][0]["value"].split()[1])
         if kind in ("Knob", "Slider"):
             lost.append(kind)       # would not bring the Q-Links along
         if kind.startswith("touch ") and [a["handler"] for a in parts[kind]["actions"]] == ["Q-Link"]:
@@ -80,22 +86,10 @@ for tab in page["tabs"]:
             if param not in banks[tab["fnKeyIndex"] + 1, tab["fnKeySubIndex"] + 1] and param not in (3, 315, 316):
                 lost.append(param)
 check(touch > 140 and not lost, "touching a knob or fader brings the Q-Links to it")
-lists = [t for t in page["tabs"] if (t["fnKeyIndex"], t["fnKeySubIndex"]) == (0, 1)]
-check(len(lists) == 1 and banks[1, 2] == {-1} and not lists[0]["qlinkBoundsData"], "the effect list is a page without Q-Links and frame")
-
-
-def does(name):
-    return [(a["onAction"], a["handler"], a["handleName"]) for a in parts[name]["actions"]]
-
-
-def turns(tab):
-    return [i["componentData"]["data"]["buttonId"] for i in tab["componentDefinition"]["componentsData"] if i["handle remapping"]["map"][0]["value"] == "CurrentSubTab"]
-
-
-both = lambda param: [("Mouse Down", "Toggle Switch", "Parameter %d" % param), ("Mouse Down", "Toggle Switch", "CurrentSubTab")]
-check(all(does("open %d" % (p + 1)) == both(456 + p) for p in range(8)) and all(does("pick %d" % (i + 1)) == both(32 + i) for i in range(12)),
-      "empty slots and effects do their work first, then the page turns")
-check(turns(page["tabs"][0]) == [1] and turns(lists[0]) == [0], "a key leads to the list and one back")
+browse = [i["bounds"]["additionalInvalidatingHandles"] for i in json.loads(tui)["pageData"]["tabs"][0]["componentDefinition"]["componentsData"]
+          if i["handle remapping"]["map"][0]["value"] == "Parameter 44"]
+check(all(["IndexedEnabling/0/2/Parameter 1", "IndexedEnabling/0/4/Parameter %d" % (24 + p), "IndexedEnabling/%d/8/Parameter 2" % p] in browse for p in range(8)),
+      "a tap on an empty slot opens the list, also when it is selected already")
 check(os.path.exists(os.path.join(rack, "VST", "keep.so")) and snapshot() == before and sorted(os.listdir(rack)) == ["Content", "Plugin Skins", "VST", "plugin.json"], "nothing else on the drive changed")
 check(run("fine").returncode == 0 and not os.path.exists(os.path.join(skins, "fx2")), "only the named effect")
 check(run("nonsense").returncode == 1 and os.path.exists(os.path.join(skins, "fx1")), "unknown name changes nothing")
