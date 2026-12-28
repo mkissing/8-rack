@@ -172,7 +172,7 @@ heading(x + 14, y, h, 27, [CHAIN, at(MESSAGE, 0, MESSAGES)], w - 50)
 picture("message.png", x, y, w, h, [CHAIN, span(MESSAGE, 1, MESSAGES - 1, MESSAGES)])
 for i, line in enumerate(("CAN'T LOAD THIS EFFECT. Pick another.", "EFFECT MISSING. Its settings are kept.", "NO EFFECTS FOUND on the drives.",
                           "BLOCKED. It crashed the MPC before.", "Copying the effects' own screens",
-                          "SCREENS READY. Insert 8-Rack again.", "SCREENS NOT COPIED. See 8-Rack-Log.txt")):
+                          "SCREENS READY. Remove 8-Rack and insert it again.", "SCREENS NOT COPIED. See 8-Rack-Log.txt")):
     two = 5 <= i + 1 <= 6       # how many screens and how long, told by the plugin
     text(line, 24, INK, x + 12, y + 2 if two else y, w - 18, 28 if two else h, when=[CHAIN, at(MESSAGE, i + 1, MESSAGES)], align="left", style="Bold")
 text(None, 24, INK, x + 12, y + 29, w - 18, 28, MESSAGE, [CHAIN, span(MESSAGE, 5, 6, MESSAGES)], "left")
@@ -217,7 +217,7 @@ def controls(first):    # 16 parameters of the selected effect
     for when in ([()] if first else [[span(MESSAGE, 0, 4, MESSAGES)], [at(MESSAGE, 7, MESSAGES)]]):
         text("%d to %d" % (first + 1, first + 16), 28, SOFT, x + w - 360, y, 340, h, when=when, align="right")
     if first == 0:      # whoever waits for the effect's own screen looks here
-        for message, line in ((5, "Copying the effects' own screens"), (6, "SCREENS READY. Insert 8-Rack again.")):
+        for message, line in ((5, "Copying the effects' own screens"), (6, "SCREENS READY. Remove 8-Rack and insert it again.")):
             text(line, 26, WHITE, x + w - 500, y, 480, h, when=[at(MESSAGE, message, MESSAGES)], align="right", style="Bold")
     for i in range(16):
         knob(first + i, *L.large(i))

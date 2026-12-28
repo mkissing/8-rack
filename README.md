@@ -65,7 +65,8 @@ Automation of dry/wet and of the first eight knobs waits as well. The list close
 8-Rack comes without the artwork of other makers. The first time you insert it, it copies the screens of the effects
 installed on your MPC into its own folder. That happens in the background and takes a few seconds to a minute. The
 display on CHAIN counts them and says SCREENS READY when it is done, with the number of screens and the time it took. Then
-remove 8-Rack and insert it again, or open your project again.
+remove 8-Rack from the insert slot and insert it again, or open your project again. Closing and opening its screen is
+not enough: the MPC reads the screens only when 8-Rack is inserted.
 
 It does the same when you have installed, updated or removed effects. The effects themselves are only read.
 
@@ -74,7 +75,7 @@ a picture that several effects share only once.
 
 The MPC also builds every element of every screen each time you open 8-Rack. A few effects have screens so large that
 opening would take seconds. Those wait until you use the effect: load it once, CHAIN says SCREENS READY again after a
-moment, insert 8-Rack again, and from then on its screen is there. Each of them makes opening 8-Rack a little slower. To
+moment, remove 8-Rack and insert it again, and from then on its screen is there. Each of them makes opening 8-Rack a little slower. To
 go back, delete `Content/screens.used` in the folder of 8-Rack.
 
 With 41 screens on an MPC Live III, inserting 8-Rack takes about three to four seconds and opening it again one to two.
