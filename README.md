@@ -67,6 +67,8 @@ installed on your MPC into its own folder. That happens in the background and ta
 display on CHAIN counts them and says SCREENS READY when it is done, with the number of screens and the time it took. Then
 remove 8-Rack and insert it again, or open your project again.
 
+It does the same when you have installed, updated or removed effects. The effects themselves are only read.
+
 The MPC keeps all these pictures in its memory. To save some, 8-Rack stores knobs with many steps with fewer of them, and
 a picture that several effects share only once.
 
@@ -75,7 +77,7 @@ opening would take seconds. Those wait until you use the effect: load it once, C
 moment, insert 8-Rack again, and from then on its screen is there. Each of them makes opening 8-Rack a little slower. To
 go back, delete `Content/screens.used` in the folder of 8-Rack.
 
-It does the same when you have installed, updated or removed effects. The effects themselves are only read.
+With 41 screens on an MPC Live III, inserting 8-Rack takes about three to four seconds and opening it again one to two.
 
 Not every screen can be shown inside 8-Rack, and very large ones may not fit into the memory. Those effects show their
 knobs instead. `8-Rack-Log.txt` lists them with the reason. If the MPC goes down shortly after new screens were added,
