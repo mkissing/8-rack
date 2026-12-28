@@ -229,7 +229,7 @@ check(len(page["replacementStrings"]) == 9 + 200, "lists of choices are shared")
 tabs = [(t["tabName"], t["fnKeyIndex"], t["fnKeySubIndex"]) for t in page["tabs"]]
 check(len(tabs) == 32 and len(set(t[1:] for t in tabs)) == 32 and max(t[2] for t in tabs) == 7 and tabs == sorted(tabs, key=lambda t: t[1:]), "no more pages than the MPC takes")
 where = [t["tabName"] for t in page["tabs"] for i in t["componentDefinition"]["componentsData"] if re.search(r" page \d+$", i["componentData"]["type"]) and i["bounds"]["additionalInvalidatingHandles"][0].split("/")[1] == str(taken().index("E") + 1)]
-check([where.count(n) for n in ("EFFECT", "EFFECT 2", "EFFECT 3", "CONTROLS")] == [8, 8, 6, 6], "all 28 pages of an effect can be reached")
+check([where.count(n) for n in ("EFFECT", "EFFECT 9+", "EFFECT 17+", "CONTROLS")] == [8, 8, 6, 6], "all 28 pages of an effect can be reached")
 check(all([i["componentData"]["type"] for i in t["componentDefinition"]["componentsData"]].count(n) <= 1 for t in page["tabs"] if t["tabName"] != "CHAIN" for n in parts if n.startswith(("controls", "no more"))),
       "what stands in for a missing page is there only once")
 names = set(parts)

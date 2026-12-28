@@ -51,6 +51,7 @@ To uninstall, delete the folder. Third-party plugins are not supported by Akai o
 
 * **CHAIN:** tap an empty slot to choose an effect. Tap a slot to select it, the knobs below belong to it
 * **EFFECT:** the effect's own screen. Effects that cannot show theirs here have their knobs on this page
+* **EFFECT 9+:** pages 9 and up of effects with more than eight pages. Only there when you have such an effect
 * **CONTROLS:** all knobs of the selected effect, 16 per page
 * **MASTER:** drag the two crossovers, choose the band of every slot
 

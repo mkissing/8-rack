@@ -660,7 +660,7 @@ Result assemble(const ScreenJob& job, const std::vector<Taken>& taken, const std
     {
         const int sub = (int)number % kPerKey, more = (int)number / kPerKey, key = more == 0 ? std::atoi(effectTab.at("fnKeyIndex").text.c_str()) : keys + more - 1;
         Json t = effectTab, l = effectLink;
-        if (more > 0) t.at("tabName") = Json::string("EFFECT " + std::to_string(more + 1));
+        if (more > 0) t.at("tabName") = Json::string("EFFECT " + std::to_string(kPerKey * more + 1) + "+");
         t.at("fnKeyIndex") = Json::number(key);
         t.at("fnKeySubIndex") = Json::number(sub);
         l.at("Tab") = Json::number(key + 1);

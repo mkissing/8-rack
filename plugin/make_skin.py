@@ -232,7 +232,8 @@ for sub in range(8):
     pages.append({"key": "controls %d" % sub, "value": component(DARK, items)})
     items = []
 picture("own.png", *page)
-text("No more pages.", 34, WHITE, 160, 270, 960, 60, align="left")
+text("This effect has no page here.", 34, WHITE, 160, 240, 960, 60, align="left")
+text("Only effects with more than 8 pages use this tab.", 34, WHITE, 160, 300, 960, 60, align="left")
 pages.append({"key": "no more", "value": component(DARK, items)})
 items = []
 defs.append(pages[0])
