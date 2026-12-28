@@ -112,6 +112,29 @@ int main(int argc, char** argv)
     check(entry(rackHost) == nullptr, "refuses to run inside a rack");
     const std::string one = argc > 3 ? argv[3] : "Stereo Delay", two = argc > 4 ? argv[4] : "Bloom";
 
+    {   // the very first start: the screens of the installed effects are taken over
+        Plugin p(entry);
+        const bool ready = p.until([&] { return p.state(kMessage, 8) == 6; });
+        check(ready, "original screens taken over in the background, the display says so");
+        p.dump("ready");
+        std::this_thread::sleep_for(std::chrono::milliseconds(3200));
+        p.select(1);
+        check(p.until([&] { return p.state(kMessage, 8) == 0; }), "the note goes with a tap");
+    }
+    {
+        Plugin p(entry);
+        p.tap(kBrowse); p.pick(one);
+        const int first = p.state(kSkin, 64);
+        std::this_thread::sleep_for(std::chrono::seconds(3));
+        check(first > 0 && p.state(kMessage, 8) == 0, "inserted again: the effect has its own screen, nothing is done twice");
+        if (argc <= 3)
+        {
+            const float before = p.get(kDirect + 1);
+            p.set(kAlias, before > 0.5f ? 0.0f : 1.0f);     // the made-up screen has a list of choices for parameter 1
+            check(p.until([&] { return std::fabs(p.get(kDirect + 1) - before) > 0.3f; }), "a list of choices on it moves the effect");
+        }
+    }
+
     std::vector<uint8_t> state;
     std::string chain, knobs;
     auto names = [](Plugin& p) { std::string s; for (int i = 0; i < 8; ++i) s += p.text(kFill + i) + "|"; return s; };
@@ -122,7 +145,7 @@ int main(int argc, char** argv)
         check(p.until([&] { return p.change == 0.0; }) && p.fill(0) == kEmpty, "empty rack: sound unchanged");
         p.dump("leer");
         p.tap(kBrowse);
-        check(p.state(kView, 2) == 1 && p.state(kMessage, 5) == 0 && p.state(kItems, 13) > 1, "list opens and says what to do");
+        check(p.state(kView, 2) == 1 && p.state(kMessage, 8) == 0 && p.state(kItems, 13) > 1, "list opens and says what to do");
         p.dump("auswahl");
         p.set(kMix, 0.3f); p.rest();
         check(p.text(kMix) == "locked" && p.get(kMix) == 1.0f, "list open: dry/wet is locked and says so");
@@ -200,7 +223,7 @@ int main(int argc, char** argv)
         p.select(0);
         p.tap(kBrowse);
         const bool there = [&] { for (int i = 0; i < 12; ++i) if (p.text(kPick + i) == "broken library") { p.tap(kPick + i); return true; } return false; }();
-        if (there) check(p.until([&] { return p.state(kMessage, 5) == 1; }) && p.text(kFill) == one && p.change > 0.01, "effect that cannot be loaded: message, the old one stays");
+        if (there) check(p.until([&] { return p.state(kMessage, 8) == 1; }) && p.text(kFill) == one && p.change > 0.01, "effect that cannot be loaded: message, the old one stays");
         p.send(effSetChunk, (VstIntPtr)state.size(), 0, state.data());
         p.send(effSetChunk, (VstIntPtr)state.size(), 0, state.data());
         check(names(p) == chain, "project loaded again into a running rack");
@@ -211,7 +234,7 @@ int main(int argc, char** argv)
         for (size_t i = 0; i + part.size() <= other.size(); ++i) if (std::memcmp(&other[i], part.data(), part.size()) == 0) other[i] = 'X';
         Plugin p(entry);
         p.send(effSetChunk, (VstIntPtr)other.size(), 0, other.data());
-        check(p.fill(0) == kMissing && p.text(kFill).find("MISSING") == 0 && p.fill(7) == kLoaded && p.state(kMessage, 5) == 2, "missing effect is named, the other one plays");
+        check(p.fill(0) == kMissing && p.text(kFill).find("MISSING") == 0 && p.fill(7) == kLoaded && p.state(kMessage, 8) == 2, "missing effect is named, the other one plays");
         p.dump("fehlt");
     }
     {   // an effect that took the MPC down while it was loaded: its name was left behind
@@ -226,7 +249,7 @@ int main(int argc, char** argv)
             Plugin p(entry);
             check(!there(journal) && there(list), "crash while loading is noticed at the next start");
             p.send(effSetChunk, (VstIntPtr)state.size(), 0, state.data());
-            check(p.fill(0) == kMissing && p.fill(7) == kLoaded && p.state(kMessage, 5) == 4, "project opens without the blocked effect and says so");
+            check(p.fill(0) == kMissing && p.fill(7) == kLoaded && p.state(kMessage, 8) == 4, "project opens without the blocked effect and says so");
             p.select(1);
             bool found = false;
             for (int page = 0; page < 20 && !found; ++page)
@@ -234,7 +257,7 @@ int main(int argc, char** argv)
                 for (int i = 0; i < 12 && !found; ++i) if (p.text(kPick + i).compare(0, 24, ("BLOCKED: " + one).substr(0, 24)) == 0) { p.tap(kPick + i); found = true; }
                 if (!found) p.tap(kNext);
             }
-            check(found && p.until([&] { return p.state(kMessage, 5) == 4; }) && p.fill(1) == kEmpty, "blocked effect is marked in the list and not loaded");
+            check(found && p.until([&] { return p.state(kMessage, 8) == 4; }) && p.fill(1) == kEmpty, "blocked effect is marked in the list and not loaded");
             const std::vector<uint8_t> kept = p.save();
             std::remove(list.c_str());
             Plugin q(entry);

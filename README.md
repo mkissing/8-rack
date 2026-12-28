@@ -18,7 +18,7 @@ eight other VST2 effect plugins and plays them in series.
 * Knobs for the first 128 parameters of every effect, on the touch screen and on the Q-Links
 * Everything is saved with the project. If an effect is missing later, its settings are kept
 * An effect that crashed the MPC while it was loading is blocked at the next start
-* Optional: shows the original screens of your own installed effects, see below
+* Shows the original screens of your installed effects, copied on the MPC itself
 
 ## What it does not do
 
@@ -49,7 +49,7 @@ To uninstall, delete the folder. Third-party plugins are not supported by Akai o
 ## Use
 
 * **CHAIN:** tap an empty slot to choose an effect. Tap a slot to select it, the knobs below belong to it
-* **EFFECT:** the effect's own screen, if you added it
+* **EFFECT:** the effect's own screen. Effects that cannot show theirs here have their knobs on this page
 * **CONTROLS:** all knobs of the selected effect, 16 per page
 * **MASTER:** drag the two crossovers, choose the band of every slot
 
@@ -61,16 +61,17 @@ Automation of dry/wet and of the first eight knobs waits as well. The list close
 
 ## Original screens of your effects
 
-8-Rack comes without the artwork of other makers. The script in the folder `screens` can copy the screens from the
-effects installed on your own drive:
+8-Rack comes without the artwork of other makers. The first time you insert it, it copies the screens of the effects
+installed on your MPC into its own folder. That happens in the background and takes a few seconds to a minute. The
+display on CHAIN says SCREENS READY when it is done: then remove 8-Rack and insert it again, or open your project again.
 
-    python3 screens/add_screens.py /Volumes/MPC
+It does the same when you have installed, updated or removed effects. The effects themselves are only read.
 
-It needs Python 3.9 or newer on your computer and the MPC drive connected. `pip install pillow` first, then more effects
-fit in. You can name effects after the drive to choose them, and `--none` takes all of them away again. Some screens
-cannot be taken over, the script lists them. It changes only the folder of 8-Rack.
+Not every screen can be shown inside 8-Rack, and very large ones may not fit into the memory. Those effects show their
+knobs instead. `8-Rack-Log.txt` lists them with the reason. If the MPC goes down shortly after new screens were added,
+8-Rack takes them away at the next start and then uses half the memory for them.
 
-The artwork belongs to its makers. Do not pass on an 8-Rack folder that was treated with this script.
+The artwork belongs to its makers. Do not pass on an 8-Rack folder that has been used on an MPC.
 
 ## When something goes wrong
 

@@ -47,8 +47,12 @@ P=$(drive d1); PA=$(drive d2); PT=$(drive d3); PS=$(drive d4)
 [ -n "$WITH_H2" ] && job $CXX $WARN $SO "${INC[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all "${H2SRC[@]}" -o "$PA" $LIBS
 [ -n "$WITH_H2" ] && job $CXX $WARN $SO "${INC[@]}" -fsanitize=thread "${H2SRC[@]}" -o "$PT" $LIBS
 # The rack plugin stands in the place of the H2 test in the same tree.
-MR=("$H/plugin/src/Plugin.cpp" "$H/plugin/src/HostCore.cpp" "$H/plugin/src/HostChain.cpp")
+python3 "$H/plugin/make_skin.py"
+MR=("$H/plugin/src/Plugin.cpp" "$H/plugin/src/Screens.cpp" "$H/plugin/src/HostCore.cpp" "$H/plugin/src/HostChain.cpp")
 M=$(drive m1); MA=$(drive m2); MT=$(drive m3); MS=$(drive m4)
+skins() { local f; f=$(dirname "$(dirname "$1")"); cp -R "$H/plugin/Content" "$f/Content"; cp -R "$H/plugin/skins" "$f/Plugin Skins"; }
+skins "$M"; skins "$MA"; skins "$MT"; skins "$MS"
+job $CXX $WARN -fsanitize=address,undefined -fno-sanitize-recover=all "$H/tests/take.cpp" "$H/plugin/src/Screens.cpp" -o "$B/take" $LIBS
 job $CXX $WARN $SO "${INC[@]}" "${MR[@]}" -o "$M" $LIBS
 job $CXX $WARN $SO "${INC[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all "${MR[@]}" -o "$MA" $LIBS
 job $CXX $WARN $SO "${INC[@]}" -fsanitize=thread "${MR[@]}" -o "$MT" $LIBS
@@ -86,9 +90,9 @@ start "rack plugin in host_sim" "$SHORT" "$B/host_sim" "$B/rack/VST/rack-poc.so"
 start "8-Rack" "$ALL" "$B/mrtest" "$M"
 start "8-Rack, ASan and UBSan" "$SHORT" "$B/mrtest-asan" "$MA"
 start "8-Rack, TSan" "$SHORT" "$B/mrtest-tsan" "$MT"
-start "add_screens" "$ALL" python3 "$H/tests/screens_test.py" "$B"
+start "original screens" "$ALL" python3 "$H/tests/screens_test.py" "$B"
 start "8-Rack in host_sim" "$SHORT" "$B/host_sim" "$MS" test --seconds 2
-if [ -n "$ZIG_RACK" ]; then MZ=$(drive m5); cp "$ZIG_RACK" "$MZ"; start "8-Rack, MPC build" "$ALL" "$B/mrtest" "$MZ"; fi
+if [ -n "$ZIG_RACK" ]; then MZ=$(drive m5); skins "$MZ"; cp "$ZIG_RACK" "$MZ"; start "8-Rack, MPC build" "$ALL" "$B/mrtest" "$MZ"; fi
 export RACK_H2_FAST=1
 [ -n "$WITH_H2" ] && start "H2 plugin" "$ALL" "$B/h2test" "$P"
 [ -n "$WITH_H2" ] && start "H2 plugin, ASan and UBSan" "$SHORT" "$B/h2test-asan" "$PA"

@@ -29,6 +29,12 @@ add("B - VST - Bloom", "Bloom.so", text=b"\xef\xbb\xbf" + json.dumps(fx("Bloom",
 add("C - VST - Koenig", "bad5.so", **fx("K\u00f6nig \U0001F3B9 \"FX\"", kind="EFFECT"))
 add("D - VST - Single", "Cathedral.so", name="Single File", kind="effect", file="VST/x.so")
 add("E - VST - Broken", "text.so", **fx("broken library"))      # only loading can tell
+skins = os.path.join(root, "A - VST - Stereo Delay", "Plugin Skins")
+os.makedirs(skins)
+with open(os.path.join(skins, "TUI.json"), "w") as f:       # an original screen, for the rack plugin
+    json.dump({"pageData": {"componentDefinitions": {"importFiles": [], "localComponentDefinitions": []},
+                            "replacementStrings": [{"key": "Parameter 1", "value": ["A", "B"]}],
+                            "tabs": [{"tabName": "X", "componentDefinition": {"componentsData": []}}]}}, f)
 # not usable
 add("F - VST - Synth", "synth.so", **dict(fx("Synth"), kind="instrument"))
 add("G - VST - No Kind", "Bloom.so", name="No Kind", file64="VST/x.so")

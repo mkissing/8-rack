@@ -1,31 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE-EXCEPTIONS.md)
-"""Writes the rack's touch screen into skins/. The pictures come from art/ (see make_art.py), their places from layout.py.
-
-Usage: make_skin.py [<effect folder> ...]
-Each effect folder is an installed effect whose own screen is taken over for the page EFFECT. That is the maker's
-artwork: only for use on the device it came from, never commit or pass on the result (skins/ is ignored by git).
-add_screens.py does the same for an installed rack.
-"""
-import json, math, os, re, shutil, sys
+"""Writes the rack's touch screen into skins/. The pictures come from art/ (see make_art.py), their places from layout.py."""
+import json, math, os, shutil
 import layout as L
-try:
-    from PIL import Image
-except ImportError:     # then long film strips are copied as they are
-    Image = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# add_screens.py sets these before it runs this file
-EFFECTS = globals().get("EFFECTS", sys.argv[1:])
-TARGET = globals().get("TARGET", HERE)              # skins/ and Content/ go here
-BUDGET = globals().get("BUDGET")                    # bytes of decoded pictures; None: an effect that does not fit is an error
-OUT, CONTENT = os.path.join(TARGET, "skins"), os.path.join(TARGET, "Content")
+OUT, CONTENT = os.path.join(HERE, "skins"), os.path.join(HERE, "Content")
 
 # Same numbers as in Plugin.cpp
 GUARD, VIEW, SELECT, LEVEL, MESSAGE, COUNT, SKIN, ITEMS = range(8)
 ON, MIX, FILL, PICK = 8, 16, 24, 32
 BROWSE, CANCEL, FORWARD, BACK, REMOVE, PREV, NEXT = range(44, 51)
 DIRECT, NAMES, DIRECTS, SKINS, BAND, CROSS, ALIAS, ALIASES, USE, SHORT = 51, 179, 128, 64, 307, 315, 317, 128, 445, 448
+MESSAGES = 8
 WHITE, SOFT, INK, DARK, OFF = "fff2f2ec", "ffaeaeaa", "ff161618", "ff2f3033", "ff8a8a88"
 
 defs, items, tid = [], [], 0
@@ -181,11 +168,12 @@ text(None, 22, WHITE, 1177, L.LEVEL[1], 74, L.LEVEL[3], LEVEL, [CHAIN, has(0)])
 
 # The selected effect, and the band it works on. A message takes the place of the name.
 x, y, w, h = L.NAME
-heading(x + 14, y, h, 27, [CHAIN, at(MESSAGE, 0, 5)], w - 50)
-picture("message.png", x, y, w, h, [CHAIN, span(MESSAGE, 1, 4, 5)])
+heading(x + 14, y, h, 27, [CHAIN, at(MESSAGE, 0, MESSAGES)], w - 50)
+picture("message.png", x, y, w, h, [CHAIN, span(MESSAGE, 1, MESSAGES - 1, MESSAGES)])
 for i, line in enumerate(("CAN'T LOAD THIS EFFECT. Pick another.", "EFFECT MISSING. Its settings are kept.", "NO EFFECTS FOUND on the drives.",
-                          "BLOCKED. It crashed the MPC before.")):
-    text(line, 24, INK, x + 12, y, w - 18, h, when=[CHAIN, at(MESSAGE, i + 1, 5)], align="left", style="Bold")
+                          "BLOCKED. It crashed the MPC before.", "Copying the effects' own screens ...",
+                          "SCREENS READY. Insert 8-Rack again.", "SCREENS NOT COPIED. See 8-Rack-Log.txt")):
+    text(line, 24, INK, x + 12, y, w - 18, h, when=[CHAIN, at(MESSAGE, i + 1, MESSAGES)], align="left", style="Bold")
 for i, (caption, bx, bw) in enumerate(L.BANDS):
     names = ["band_%s_%s" % (caption.lower(), state) for state in ("on", "off")]
     picture(names[1] + ".png", bx, L.BAND_Y, bw, L.BAND_H, [CHAIN])
@@ -218,131 +206,8 @@ entry("effect list", {"version": 1, "handleName": "Data"}, GUARD, *page, [LIST])
 finish("CHAIN", 0, 0, [DIRECT + i for i in range(8)] + [MIX + p for p in range(8)],
        ["14 %d 1252 121" % (387 + 119 * r) for r in range(2)] + ["14 %d 1252 112" % (41 + 112 * r) for r in range(2)])
 
-# ----- EFFECT: the effect's own screen, where one was taken over
-shutil.rmtree(OUT, ignore_errors=True)
-os.makedirs(OUT)
-own = []        # (folder name, [component names], [parameters that have an alias])
-choices = []    # replacementStrings of the aliases
-# A list of choices belongs to a parameter of the rack for good, but knob 5 is something else in every effect. So
-# parameters with choices get one of their own, an alias. The plugin keeps it in step with the effect.
-
-
-def adopt(folder, number):
-    """Copies the effect's pages with new names, new picture paths and its parameters moved to the direct ones."""
-    source = os.path.join(folder, "Plugin Skins")
-    with open(os.path.join(source, "TUI.json"), encoding="utf-8-sig") as f:
-        page = json.load(f)["pageData"]
-    if re.search(r'"type"\s*:\s*"Name"', json.dumps(page)):
-        raise SystemExit("shows parameter names, not supported: " + folder)
-    if page["componentDefinitions"].get("importFiles"):
-        raise SystemExit("imports other files, not supported: " + folder)
-    prefix, pictures = "fx%d " % number, "fx%d/" % number
-    local = page["componentDefinitions"]["localComponentDefinitions"]
-    known = {d["key"] for d in local}
-
-    named = page.get("replacementStrings") or []
-    aliased = [int(c["key"].split()[1]) for c in named]
-    first = ALIAS + len(choices)
-    if len(set(aliased)) != len(aliased) or len(choices) + len(aliased) > ALIASES:
-        raise SystemExit("too many parameters with choices: " + folder)
-    choices.extend({"key": "Parameter %d" % (first + i), "value": c["value"]} for i, c in enumerate(named))
-
-    def moved(found):
-        n = int(found.group(1))
-        if n in aliased:
-            return "Parameter %d" % (first + aliased.index(n))
-        if n >= DIRECTS:
-            raise SystemExit("uses parameter %d, not reachable: %s" % (n, folder))
-        return "Parameter %d" % (DIRECT + n)
-
-    def inside(name):   # a path must not lead out of the effect's folder
-        if os.path.isabs(name) or ".." in re.split(r"[/\\]", name):
-            raise SystemExit("picture outside its folder, not supported: " + folder)
-
-    def thin(value):    # long film strips: the MPC keeps them all in memory, 32 to 64 positions are enough here
-        name = "filmStrip" if "filmStrip" in value else "image"
-        inside(value[name])
-        frames, path = int(value["numFrames"]), os.path.join(source, value[name])
-        if Image is None or frames < 64 or not os.path.exists(path):
-            return convert({k: v for k, v in value.items()}, None)
-        strip = Image.open(path).convert("RGBA")
-        tall, count = strip.height // frames, frames // (frames // 32) - 1 | 1     # odd: the middle stays the middle
-        target = os.path.join(OUT, pictures, value[name])
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        if not os.path.exists(target):
-            out = Image.new("RGBA", (strip.width, tall * count))
-            for i in range(count):
-                at_frame = round(i * (frames - 1) / (count - 1))
-                out.paste(strip.crop((0, at_frame * tall, strip.width, (at_frame + 1) * tall)), (0, i * tall))
-            out.save(target)
-        return {k: count if k == "numFrames" else pictures + v if k == name else convert(v, k) for k, v in value.items()}
-
-    def convert(value, key=""):
-        if isinstance(value, dict):
-            if key is not None and value.get("numFrames") and (value.get("filmStrip") or value.get("image")):
-                return thin(value)
-            return {k: convert(v, k) for k, v in value.items()}
-        if isinstance(value, list):
-            return [convert(v) for v in value]
-        if not isinstance(value, str):
-            return value
-        if key in ("type", "additionalData") and value in known:
-            return prefix + value
-        if value.lower().endswith((".png", ".jpg", ".svg")):
-            inside(value)
-            os.makedirs(os.path.dirname(os.path.join(OUT, pictures, value)), exist_ok=True)
-            shutil.copyfile(os.path.join(source, value), os.path.join(OUT, pictures, value))
-            return pictures + value
-        if "PageIndex" in value:
-            raise SystemExit("uses PageIndex, not supported: " + folder)
-        return re.sub(r"Parameter (\d+)", moved, value)
-
-    for d in local:
-        defs.append({"key": prefix + d["key"], "value": convert(d["value"])})
-    names = []
-    for n, tab in enumerate(page["tabs"]):
-        names.append("%spage %d" % (prefix, n))
-        defs.append({"key": names[-1], "value": convert(tab["componentDefinition"])})
-    own.append((os.path.basename(folder.rstrip("/")), names, aliased))
-
-
-def weight(folder):      # what the MPC needs for the pictures: it keeps them decoded
-    total = 0
-    for path, _, files in os.walk(folder):
-        for name in files:
-            with open(os.path.join(path, name), "rb") as f:
-                head = f.read(24)
-            if head[:4] == b"\x89PNG":
-                total += int.from_bytes(head[16:20], "big") * int.from_bytes(head[20:24], "big") * 4
-            else:
-                total += 1280 * 628 * 4     # not a PNG: assume a full page
-    return total
-
-
-spent = 0
-for folder in EFFECTS:
-    number, before = len(own) + 1, (len(defs), len(choices), len(own))
-    pictures, problem = os.path.join(OUT, "fx%d" % number), None
-    try:
-        adopt(folder, number)
-        need = weight(pictures)
-        if number >= SKINS:
-            problem = "too many screens"
-        elif BUDGET is not None and spent + need > BUDGET:
-            problem = "no memory left for its pictures (%d MB)" % (need >> 20)
-    except (SystemExit, OSError, ValueError, KeyError, TypeError, IndexError) as e:
-        if BUDGET is None:
-            raise
-        problem = str(e).split(":")[0]
-    if problem:
-        del defs[before[0]:], choices[before[1]:], own[before[2]:]
-        shutil.rmtree(pictures, ignore_errors=True)
-    else:
-        spent += need
-    if BUDGET is not None:
-        print("  %-8s %s%s" % ("skipped" if problem else "taken", os.path.basename(folder), ": " + problem if problem else ""))
-
-
+# ----- EFFECT: an effect without a screen of its own shows its controls. The plugin adds the original screens of the
+# installed effects on the device, see src/Screens.cpp.
 def controls(first):    # 16 parameters of the selected effect
     picture("controls.png", *page)
     x, y, w, h = L.HEAD
@@ -355,19 +220,14 @@ def controls(first):    # 16 parameters of the selected effect
     text("No more controls here." if first else "No effect selected. Tap a slot under CHAIN.", 34, WHITE, 160, 270, 960, 60, when=nothing, align="left")
 
 
-for sub in range(max([1] + [len(names) for _, names, _ in own])):
-    covered = [k + 1 for k, (_, names, _) in enumerate(own) if len(names) > sub]
-    controls(16 * sub)          # an effect without a screen of its own shows its controls right here
-    defs.append({"key": "controls %d" % sub, "value": component(DARK, items)})
+pages = []
+for sub in range(8):
+    controls(16 * sub)
+    pages.append({"key": "controls %d" % sub, "value": component(DARK, items)})
     items = []
-    bare = [k for k in range(len(own) + 1) if k not in covered]
-    for k in bare:
-        if k - 1 not in bare:
-            last = next(n for n in range(k, len(own) + 2) if n + 1 not in bare)
-            entry("controls %d" % sub, {"version": 1, "handleName": "Data"}, GUARD, *page, [span(SKIN, k, last, SKINS)], focus="Children")
-    for k in covered:
-        entry(own[k - 1][1][sub], {"version": 1, "handleName": "Data"}, GUARD, 0, 0, 1280, 628, [at(SKIN, k, SKINS)], focus="Children")
-    finish("EFFECT", 1, sub, [DIRECT + 16 * sub + i for i in range(16)], [])
+defs.append(pages[0])
+entry("controls 0", {"version": 1, "handleName": "Data"}, GUARD, *page, focus="Children")
+finish("EFFECT", 1, 0, [DIRECT + i for i in range(16)], [])
 
 # ----- CONTROLS: every parameter, 16 at a time
 for sub in range(8):
@@ -420,16 +280,19 @@ finish("MASTER", 3, 0, [CROSS, CROSS + 1, -1, -1] + [BAND + p for p in range(8)]
 
 tui = {"pageData": {"version": 1, "componentDefinitions": {"version": 2, "importFiles": [], "localComponentDefinitions": defs},
                     "replacementStrings": [{"key": "Parameter %d" % SELECT, "value": ["Slot %d" % (p + 1) for p in range(8)]}] + [
-                        {"key": "Parameter %d" % (BAND + p), "value": [caption for caption, _, _ in L.BANDS]} for p in range(8)] + choices, "info": {"version": 1, "type": "CompleteDescription"}, "tabs": tabs}}
+                        {"key": "Parameter %d" % (BAND + p), "value": [caption for caption, _, _ in L.BANDS]} for p in range(8)], "info": {"version": 1, "type": "CompleteDescription"}, "tabs": tabs}}
 qlinks = {"version": 4, "info": {"version": 1, "type": "CompleteDescription"}, "Screen Mode Q-Links": {"version": 4, "map": links},
           "Program Mode Q-Links": links[0]["Q-Links"]}
+shutil.rmtree(OUT, ignore_errors=True)
+os.makedirs(OUT)
 for name, content in (("TUI.json", tui), ("Q-Links.json", qlinks)):
     with open(os.path.join(OUT, name), "w", encoding="utf-8") as f:
         json.dump(content, f, ensure_ascii=False, separators=(",", ":"))
 for name in os.listdir(os.path.join(HERE, "art")):
     if name.endswith(".png") and name != "nocolorsleft-logo.png":
         shutil.copy(os.path.join(HERE, "art", name), OUT)
-os.makedirs(CONTENT, exist_ok=True)
-with open(os.path.join(CONTENT, "skins.txt"), "w", encoding="utf-8") as f:
-    f.write("".join("%s\t%s\n" % (name, ",".join(map(str, aliased))) for name, _, aliased in own))
-print("skins/ written: %d pages, own screens of %d effects" % (len(tabs), len(own)))
+shutil.rmtree(CONTENT, ignore_errors=True)
+os.makedirs(CONTENT)
+with open(os.path.join(CONTENT, "screen.json"), "w", encoding="utf-8") as f:      # what Screens.cpp builds on
+    json.dump({"tui": tui, "qlinks": qlinks, "controls": pages}, f, ensure_ascii=False, separators=(",", ":"))
+print("skins/ written: %d pages" % len(tabs))

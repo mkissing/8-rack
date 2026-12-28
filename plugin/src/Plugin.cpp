@@ -10,6 +10,7 @@
 #include "mpc_plugin.h"
 #include "../../host-core/Discovery.h"
 #include "../../host-core/Rack.h"
+#include "Screens.h"
 
 #include <algorithm>
 #include <chrono>
@@ -29,7 +30,7 @@ const char* const kFileKey = "file32";
 #else
 const char* const kFileKey = "fileNative";  // tests on the computer only
 #endif
-constexpr const char* kVersion = "0.9.4";
+constexpr const char* kVersion = "0.9.5";
 constexpr const char* kName = "8-Rack";         // also in plugin.json, from where the pictures and scripts take it
 constexpr const char* kLogName = "8-Rack-Log.txt";
 constexpr const char* kBlockedName = "8-Rack-Blocked.txt";      // effects that crashed while loading, one folder per line
@@ -55,7 +56,7 @@ public:
            kDirect, kDirectName = kDirect + kDirectCount, kBand = kDirectName + kDirectCount,
            kCross = kBand + rack::kSlots, kAlias = kCross + 2, kAliasCount = 128, kUse = kAlias + kAliasCount, kShort = kUse + 3, kAll = kShort + rack::kSlots };       // only add at the end
     enum { kChain, kList };                             // values of kView
-    enum { kFine, kFailed, kAbsent, kNoEffects, kCrashed, kMessages };    // values of kMessage, texts in make_skin.py
+    enum { kFine, kFailed, kAbsent, kNoEffects, kCrashed, kTaking, kReady, kNotTaken, kMessages };    // values of kMessage, texts in make_skin.py
     enum { kEmpty, kLoaded, kMissing, kLoading };       // values of kFill
 
     static mpc::PluginInfo makeInfo()
@@ -64,7 +65,7 @@ public:
         i.name = kName;
         i.vendor = "nocolorsleft";
         i.uniqueId = MPC_FOURCC('N', 'l', '8', 'R');
-        i.version = 94;
+        i.version = 95;
         return i;
     }
 
@@ -100,6 +101,8 @@ public:
     {
         quit_.store(true);
         worker_.join();
+        if (taker_.joinable()) taker_.join();
+        if (trial_) rack::trialPassed(own_);        // removed in good order: the screens did no harm
     }
 
     void prepare(double sampleRate, int maxBlockSize) override
@@ -126,8 +129,8 @@ public:
         if (publisher_.load(std::memory_order_relaxed) == std::this_thread::get_id()) return;  // our own update of the screen
         if (index >= kAlias && index < kUse)        // a control on an effect's own screen that has a list of choices
         {
-            const Alias& a = aliases_[index - kAlias];
-            if (a.param >= 0 && a.skin == skin_.load(std::memory_order_acquire)) setNormalised(kDirect + a.param, value);
+            const int skin = skin_.load(std::memory_order_acquire);
+            if (skin > 0) for (const auto& a : skins_[(size_t)skin - 1].aliases) if (a.first == index - kAlias) setNormalised(kDirect + a.second, value);
         }
         else if (index >= kCross && index < kAlias)
         {
@@ -250,7 +253,7 @@ public:
 
 private:
     static constexpr int kNone = -1, kLinked = 8;      // kLinked: effect knobs on the Q-Links of CHAIN
-    static constexpr long long kListTime = 60000;      // ms
+    static constexpr long long kListTime = 60000, kTrialTime = 20000;     // ms
 
     void add(const char* name, float value, bool automatable, bool button = false)
     {
@@ -276,6 +279,7 @@ private:
     void scan()
     {
         const std::string own = mpc::detail::computePluginFolder();   // not mpc::pluginFolder(), it is cached for the whole process
+        own_ = own;
         ownRoot_ = parentOf(own);
         recover();
         std::vector<std::string> roots{ownRoot_};
@@ -291,19 +295,14 @@ private:
                 if (p.manufacturer != "Multirack" && p.name != kName      // its own test builds and other copies of itself
                     && std::none_of(effects_.begin(), effects_.end(), [&](const rack::FoundPlugin& e) { return e.folder == p.folder; }))
                     effects_.push_back(p);
-        std::ifstream list(own + "/Content/skins.txt");     // effects whose own screen was taken over, one per line:
-        // folder name, tab, its parameters that have an alias. The aliases are numbered through all lines.
-        int alias = 0;
-        for (std::string line; std::getline(list, line) && (int)skins_.size() < kSkinCount - 1;) 
-        {
-            const size_t tab = line.find('\t');
-            skins_.push_back(line.substr(0, tab));
-            if (tab == std::string::npos) continue;
-            std::istringstream numbers(line.substr(tab + 1));
-            for (std::string n; std::getline(numbers, n, ',') && alias < kAliasCount; ++alias)
-                aliases_[alias] = Alias{(int)skins_.size(), std::min(std::max(std::atoi(n.c_str()), 0), kDirectCount - 1)};
-        }
         log(std::string("=== ") + kName + " " + kVersion + " started, " + std::to_string(effects_.size()) + " effects");
+        if (!rack::startScreens(own_, runId())) this->log("SCREENS withdrawn: the MPC stopped soon after they were new. The next ones need half the memory.");
+        trial_ = ::access((own_ + "/Content/screens.trial").c_str(), F_OK) == 0;
+        skins_ = rack::readScreens(own_);
+        if (skins_.size() > (size_t)kSkinCount - 1) skins_.clear();
+        for (auto& s : skins_)
+            for (const auto& a : s.aliases)
+                if (a.first < 0 || a.first >= kAliasCount || a.second < 0 || a.second >= kDirectCount) { s.aliases.clear(); break; }
     }
 
     // ----- An effect that crashes takes the whole MPC software with it. So its name is written down before it is loaded
@@ -419,7 +418,7 @@ private:
         page_ = std::min(std::max(page_, 0), pages - 1);
         const int items = std::min(kPageSize, (int)effects_.size() - page_ * kPageSize);
         int skin = 0;
-        for (size_t i = 0; loaded && i < skins_.size(); ++i) if (skins_[i] == slot.key()) skin = (int)i + 1;
+        for (size_t i = 0; loaded && i < skins_.size(); ++i) if (skins_[i].folder == slot.key()) skin = (int)i + 1;
         {
             std::lock_guard<std::mutex> lock(texts_);
             for (int p = 0; p < rack::kSlots; ++p)
@@ -462,7 +461,7 @@ private:
         focus_.store(loaded ? rack_.slotAt(sel) : kNone, std::memory_order_release);
         show(kView, view_, 2);
         locked_.store(view_ == kList);
-        show(kMessage, message_ == kFine && effects_.empty() ? (int)kNoEffects : message_, kMessages);
+        show(kMessage, message_ != kFine ? message_ : effects_.empty() ? (int)kNoEffects : note_, kMessages);
         show(kSelect, sel, rack::kSlots);
         show(kCount, count, kDirectCount + 1);
         show(kSkin, skin, kSkinCount);
@@ -473,8 +472,7 @@ private:
     void alias()        // the aliases of the screen that is shown follow their parameters
     {
         const int skin = skin_.load();
-        for (int i = 0; i < kAliasCount; ++i)
-            if (skin != 0 && aliases_[i].skin == skin) setNormalised(kAlias + i, getNormalised(kDirect + aliases_[i].param));
+        if (skin > 0) for (const auto& a : skins_[(size_t)skin - 1].aliases) setNormalised(kAlias + a.first, getNormalised(kDirect + a.second));
     }
 
     // Effects move their own parameters too: a preset sets many at once, a meter never rests. loading_ is held.
@@ -494,8 +492,8 @@ private:
             moved = true;
         }
         const int skin = skin_.load();
-        for (const Alias& a : aliases_)
-            moved = moved || (skin != 0 && a.skin == skin && getNormalised(kDirect + a.param) != getNormalised(kAlias + (int)(&a - aliases_)));
+        if (skin > 0) for (const auto& a : skins_[(size_t)skin - 1].aliases)
+            moved = moved || getNormalised(kDirect + a.second) != getNormalised(kAlias + a.first);
         if (moved) alias();
         publisher_.store(std::thread::id());
         dirty_ = dirty_ || moved;
@@ -540,7 +538,13 @@ private:
         if (nowMs() - tappedAt_.load() >= 60)
         {
             if (tap != kNone) tap_.compare_exchange_strong(tap, kNone);
-            if (tap != kNone || want != sel) { changed = true; message_ = kFine; listAt_ = nowMs(); }
+            if (tap != kNone || want != sel)
+            {
+                changed = true;
+                message_ = kFine;
+                listAt_ = nowMs();
+                if (note_ != kTaking && view_ == kChain && nowMs() - notedAt_ > 3000) note_ = kFine;     // it was there to be read
+            }
             if (want != sel)
             {
                 selected_.store(want);
@@ -575,9 +579,11 @@ private:
         }
         // Someone may have left the list open and gone to another page: the lock must not last.
         if (view_ == kList && nowMs() - listAt_ >= kListTime) { view_ = kChain; changed = true; }
+        if (taking_.exchange(false)) { note_ = kTaking; changed = true; }
         if (changed) { publish(); dirty_ = true; changedAt_.store(nowMs()); }
         follow();
         measure();
+        screens();
         if (rack_.latency() != info().latencySamples) setLatency(rack_.latency());
         if (dirty_ && nowMs() - redrawnAt_ >= 300) redraw();
     }
@@ -589,6 +595,54 @@ private:
         for (int p = 0; p < rack::kSlots; ++p)
             if (at(p).loaded()) all += (all.empty() ? "" : " > ") + label(at(p).key()) + bands[at(p).band()] + (at(p).on() ? "" : " (off)");
         return all.empty() ? "empty" : all;
+    }
+
+    // The original screens of the installed effects: taken over in a thread of its own, soon after the start and only
+    // when effects have come, gone or changed. The MPC reads the result when a rack is inserted the next time.
+    void screens()      // loading_ is held
+    {
+        static std::atomic<bool> busy{false};       // one rack at a time
+        if (trial_ && nowMs() - startedAt_ > kTrialTime) { trial_ = false; rack::trialPassed(own_); }
+        const int took = took_.exchange(kNone);
+        if (took != kNone)
+        {
+            taker_.join();
+            busy.store(false);
+            note_ = took == (int)rack::Screens::kReady ? kReady : took == (int)rack::Screens::kFailed ? kNotTaken : kFine;
+            notedAt_ = nowMs();
+            publish();
+            dirty_ = true;
+        }
+        if (asked_ || quit_.load() || nowMs() - startedAt_ < 1500 || busy.exchange(true)) return;
+        asked_ = true;
+        rack::ScreenJob job;
+        job.direct = kDirect;
+        job.directs = kDirectCount;
+        job.names = kDirectName;
+        job.skin = kSkin;
+        job.skins = kSkinCount;
+        for (int i = 0; i < kAliasCount; ++i) job.aliases.push_back(kAlias + i);
+        job.rack = own_;
+        for (const rack::FoundPlugin& p : effects_) job.effects.push_back(p.root + "/" + p.folder);
+        job.run = runId();
+        job.memory = pictureMemory();
+        job.stop = [this] { return quit_.load(); };
+        job.log = [this](const std::string& line) { log(line); };
+        job.begin = [this] { taking_.store(true); };
+        taker_ = std::thread([this, job] {
+            int result = (int)rack::Screens::kFailed;
+            try { result = (int)rack::takeScreens(job); } catch (...) {}
+            took_.store(result);
+        });
+    }
+
+    static unsigned long long pictureMemory()       // a quarter of what is free, 1600 MB at most
+    {
+        std::ifstream all("/proc/meminfo");
+        unsigned long long most = 1600ull << 20, kb = 0;
+        for (std::string line; std::getline(all, line);)
+            if (std::sscanf(line.c_str(), "MemAvailable: %llu", &kb) == 1) most = std::min(most, kb * 1024 / 4);
+        return most;
     }
 
     // Two seconds after the last change, for five seconds: how much of the available time does the chain need?
@@ -634,10 +688,10 @@ private:
 
     std::string ownRoot_;                       // these are fixed after the constructor
     std::vector<rack::FoundPlugin> effects_;
-    std::vector<std::string> skins_, blocked_;
+    std::string own_;                           // the rack's folder
+    std::vector<rack::TakenScreen> skins_;
+    std::vector<std::string> blocked_;
     std::string journal_;
-    struct Alias { int skin = 0, param = kNone; };
-    Alias aliases_[kAliasCount];
     rack::Rack rack_;
 
     std::mutex loading_;                        // worker and project loading; never taken for a text or for saving
@@ -646,7 +700,9 @@ private:
     // automation, so while the list is open it takes neither for what they reach: dry/wet and the first knobs.
     std::atomic<bool> locked_{false};
     int view_ = kChain, page_ = 0, loadingAt_ = kNone;
-    int message_ = kFine;
+    int message_ = kFine, note_ = kFine;        // the note stands where the message does, and gives way to it
+    long long notedAt_ = 0, startedAt_ = nowMs();
+    bool trial_ = false;                        // the screens are new, see Screens.h
     bool dirty_ = false;
     long long redrawnAt_ = 0, followedAt_ = 0;
 
@@ -669,7 +725,10 @@ private:
     double busy_ = 0.0, heard_ = 0.0;           // seconds
     std::atomic<float> load_{0.0f};             // result, share of real time
     std::atomic<bool> quit_{false}, prepared_{false};
-    std::thread worker_;
+    bool asked_ = false;
+    std::atomic<bool> taking_{false};
+    std::atomic<int> took_{kNone};              // result of taker_
+    std::thread worker_, taker_;
 };
 
 // Instead of MPC_PLUGIN_ENTRY: a rack inside a rack must be refused before its constructor does anything.
