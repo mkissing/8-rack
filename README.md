@@ -1,0 +1,91 @@
+# 8-Rack
+
+**by nocolorsleft**
+
+Eight effects in one insert slot. 8-Rack is a free, open source effect plugin for Akai MPC standalone that loads up to
+eight other VST2 effect plugins and plays them in series.
+
+![The chain](docs/chain.png)
+![The bands](docs/master.png)
+
+## What it does
+
+* Loads up to eight installed third-party MPC effect plugins, one after the other, in a single insert slot
+* Change the order while the loop is playing
+* On/off, dry/wet and level for every slot
+* Multiband: every slot works on the full signal or only on LOW, MID or HIGH. One pair of crossover frequencies for the
+  whole rack
+* Knobs for the first 128 parameters of every effect, on the touch screen and on the Q-Links
+* Everything is saved with the project. If an effect is missing later, its settings are kept
+* An effect that crashed the MPC while it was loading is blocked at the next start
+* Optional: shows the original screens of your own installed effects, see below
+
+## What it does not do
+
+* It has no effects of its own. You need other MPC effect plugins (`VST2 Plugins`)
+* It does not load the built-in Akai and AIR effects, and no instruments
+* It cannot protect the MPC from a faulty effect. All plugins run inside the MPC software, a crash of one takes it down
+* The knobs always belong to the selected slot. Automation of a knob therefore controls whatever slot is selected.
+  On/off, dry/wet, band and the crossovers are safe to automate
+* Eight effects need the computing power of eight effects
+
+## Requirements
+
+* A 64-bit MPC (MPC Live III, MPC XL) with MPC OS 3.10.1 or newer
+* **Tested only on an MPC Live III with MPC OS 3.11.** The MPC XL should work, nobody has tried it yet
+* Not for the 32-bit models (MPC X, X SE, Live, Live II, One, One+, Key 37, Key 61, Force), and of no use on the MPC Sample
+
+This is a public beta. Save your projects, and try it before you take it on stage.
+
+## Install
+
+1. Unzip. Copy the folder `nocolorsleft - VST - 8-Rack` from `VST2 Plugins` into the folder `VST2 Plugins` at the top
+   level of your MPC drive, SD card or USB drive. Do not rename it.
+2. On the MPC: Preferences > Enhancements (Beta), switch on *Enable Enhancements* and *External Plugin Support*.
+3. Restart the MPC. 8-Rack is in the effect list of an insert slot.
+
+To uninstall, delete the folder. Third-party plugins are not supported by Akai or inMusic.
+
+## Use
+
+* **CHAIN:** tap an empty slot to choose an effect. Tap a slot to select it, the knobs below belong to it
+* **EFFECT:** the effect's own screen, if you added it
+* **CONTROLS:** all knobs of the selected effect, 16 per page
+* **MASTER:** drag the two crossovers, choose the band of every slot
+
+## Original screens of your effects
+
+8-Rack comes without the artwork of other makers. The script in the folder `screens` can copy the screens from the
+effects installed on your own drive:
+
+    python3 screens/add_screens.py /Volumes/MPC
+
+It needs Python 3.9 or newer on your computer and the MPC drive connected. `pip install pillow` first, then more effects
+fit in. You can name effects after the drive to choose them, and `--none` takes all of them away again. Some screens
+cannot be taken over, the script lists them. It changes only the folder of 8-Rack.
+
+The artwork belongs to its makers. Do not pass on an 8-Rack folder that was treated with this script.
+
+## When something goes wrong
+
+* `8-Rack-Log.txt` at the top level of the drive says which effects were found and loaded. Please attach it to a report
+* `8-Rack-Blocked.txt` lists blocked effects. Delete a line, or the file, to try again. Switching the MPC off while an
+  effect is being loaded looks like a crash too
+
+## Build
+
+Needs the [MPC Plugin Builder SDK](https://github.com/inmusic-software/mpc-plugin-builder-sdk) 1.2, Python 3 and zig:
+
+    plugin/build.sh <path to the SDK>
+    tests/run.sh <path to the SDK>
+
+The tests run on macOS and Linux, `tests/linux.sh` runs them in Docker. `host-core/` is the host without any MPC
+specifics, `plugin/` is the MPC plugin. The parameter order is fixed: add new ones only at the end.
+
+## License
+
+GPL-3.0-or-later, with an additional permission to load effects under any license. The name and the logo of
+nocolorsleft are not included. See `LICENSE`, `LICENSE-EXCEPTIONS.md` and `THIRD-PARTY.md`.
+
+VST is a trademark of Steinberg Media Technologies GmbH. MPC and Akai Professional are trademarks of inMusic Brands, Inc.
+This project is not connected with either of them.
