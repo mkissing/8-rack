@@ -23,6 +23,10 @@ struct Services
 constexpr VstInt32 kNestedQuery = 0x5261636B;   // 'Rack', index of audioMasterVendorSpecific
 bool hostIsRack(audioMasterCallback host);
 
+// Value and unit as one text. Many effects already write the unit, or a word such as "OPEN", into the value: only a
+// bare number gets the unit.
+std::string withUnit(const std::string& text, const std::string& unit);
+
 class ChildPlugin
 {
 public:

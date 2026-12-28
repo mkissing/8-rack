@@ -115,6 +115,21 @@ std::string ChildPlugin::paramName(int i)
     return text;
 }
 
+std::string withUnit(const std::string& text, const std::string& unit)
+{
+    const char* const digits = "0123456789";
+    const size_t end = text.find_last_not_of(' '), from = unit.find_first_not_of(' ');
+    if (end == std::string::npos || from == std::string::npos) return text;
+    const std::string value = text.substr(0, end + 1);
+    const size_t digit = value.find_last_of(digits);
+    const size_t behind = digit == std::string::npos ? std::string::npos : value.find_first_not_of(" .,", digit + 1);
+    const bool number = digit != std::string::npos && behind == std::string::npos;
+    const bool kilo = digit != std::string::npos && behind == value.size() - 1 && (value.back() == 'k' || value.back() == 'K');
+    const bool endless = value == "inf" || value == "-inf" || value == "-Inf" || value == "-INF";
+    if (kilo && unit.substr(from) != "k" && unit.substr(from) != "K") return value + unit.substr(from);
+    return number || endless ? value + " " + unit.substr(from) : text;
+}
+
 std::string ChildPlugin::paramText(int i)
 {
     if (!hasParam(i)) return std::string();
@@ -122,9 +137,7 @@ std::string ChildPlugin::paramText(int i)
     send(effGetParamDisplay, i, 0, text);
     send(effGetParamLabel, i, 0, unit);
     text[kTextBuffer - 1] = unit[kTextBuffer - 1] = '\0';
-    std::string s = text;
-    if (unit[0] != '\0') s += std::string(" ") + unit;
-    return s;
+    return withUnit(text, unit);
 }
 
 void ChildPlugin::saveState(std::vector<uint8_t>& out)

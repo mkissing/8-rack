@@ -1,0 +1,21 @@
+8-Rack by nocolorsleft
+
+INSTALL
+1. MPC: Preferences > Enhancements (Beta), switch on "Enable Enhancements" and "External Plugin Support".
+2. Connect the drive of your MPC to the computer. Is there a folder "VST2 Plugins" at its top level?
+   YES: open "VST2 Plugins" from this zip and copy only the folder "nocolorsleft - VST - 8-Rack"
+        into the "VST2 Plugins" of your drive.
+   NO:  copy the whole folder "VST2 Plugins" from this zip to the top level of your drive.
+3. Eject the drive and restart the MPC.
+
+NEVER REPLACE the "VST2 Plugins" folder of your drive. If the computer asks, cancel.
+On a Mac, "Replace" deletes all your other plugins.
+
+FIRST START
+1. Put 8-Rack into an insert slot and stay on CHAIN. It copies the screens of your effects by itself.
+2. Wait for SCREENS READY. This takes about half a minute with 45 effects.
+3. Remove 8-Rack from the insert slot and insert it again. Closing and opening its screen is not enough.
+Do the same after installing new effects. Very large screens come along after you have used the effect once:
+load it, wait for SCREENS READY, remove 8-Rack and insert it again.
+
+Everything else is in README.md.

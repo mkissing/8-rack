@@ -40,12 +40,41 @@ This is a public beta. Save your projects, and try it before you take it on stag
 
 ## Install
 
-1. Unzip. Copy the folder `nocolorsleft - VST - 8-Rack` from `VST2 Plugins` into the folder `VST2 Plugins` at the top
-   level of your MPC drive, SD card or USB drive. Do not rename it.
-2. On the MPC: Preferences > Enhancements (Beta), switch on *Enable Enhancements* and *External Plugin Support*.
-3. Restart the MPC. 8-Rack is in the effect list of an insert slot.
+You need the file `8-Rack-<version>.zip` from the releases, not the source code.
 
-To uninstall, delete the folder. Third-party plugins are not supported by Akai or inMusic.
+1. On the MPC: Preferences > Enhancements (Beta), switch on *Enable Enhancements* and *External Plugin Support*.
+2. Unzip the file on your computer and connect the MPC drive, SD card or USB drive.
+3. Is there a folder `VST2 Plugins` at the top level of the drive?
+   * **Yes:** open the folder `VST2 Plugins` from the zip and copy only the folder inside it,
+     `nocolorsleft - VST - 8-Rack`, into the `VST2 Plugins` of the drive
+   * **No:** copy the whole folder `VST2 Plugins` from the zip to the top level of the drive
+4. Eject the drive and restart the MPC. 8-Rack is in the effect list of an insert slot.
+
+> **Never replace the `VST2 Plugins` folder of your drive.** If your computer asks whether to replace it, cancel. On a
+> Mac, "Replace" deletes every other plugin in it.
+
+Do not rename the folders. To update, delete the old folder `nocolorsleft - VST - 8-Rack` and copy the new one. Your
+projects keep their chains, the screens are copied once more. To uninstall, delete the folder. Third-party plugins are not
+supported by Akai or inMusic.
+
+## First start: let 8-Rack read the screens of your plugins
+
+8-Rack comes without the artwork of other makers. It reads the original screens of your installed effects on your MPC and
+copies them into its own folder. You have to do this once:
+
+1. Put 8-Rack into an insert slot. It starts to copy by itself, the display on **CHAIN** counts the screens.
+2. Wait until the display says **SCREENS READY**. With 45 effects this took about 30 seconds on an MPC Live III.
+3. **Remove 8-Rack from the insert slot and insert it again.** Or save your project and load it again. Closing and opening
+   the screen of 8-Rack is not enough: the MPC reads the screens only when 8-Rack is inserted.
+4. Load an effect and open **EFFECT**. There is its original screen.
+
+**Large screens come later.** The MPC builds every screen again each time you open 8-Rack, and a few effects have screens
+so large that opening would take seconds. The display then says, for example, *41 screens, 4 more when used*. Load such an
+effect once, wait for SCREENS READY, remove 8-Rack and insert it again. From then on its screen is always there. Each of
+them makes opening 8-Rack a little slower. To go back, delete `Content/screens.used` in the folder of 8-Rack.
+
+**After installing, updating or removing effects** 8-Rack reads the screens again by itself the next time you insert it.
+Wait for SCREENS READY, then remove it and insert it again.
 
 ## Use
 
@@ -61,25 +90,11 @@ are the crossovers and the bands. An orange frame shows the active group.
 While the effect list is open the Q-Links are locked and show "locked", so nothing in the chain moves while you choose.
 Automation of dry/wet and of the first eight knobs waits as well. The list closes by itself after a minute without a tap.
 
-## Original screens of your effects
+## More about the screens
 
-8-Rack comes without the artwork of other makers. The first time you insert it, it copies the screens of the effects
-installed on your MPC into its own folder. That happens in the background and takes a few seconds to a minute. The
-display on CHAIN counts them and says SCREENS READY when it is done, with the number of screens and the time it took. Then
-remove 8-Rack from the insert slot and insert it again, or open your project again. Closing and opening its screen is
-not enough: the MPC reads the screens only when 8-Rack is inserted.
-
-It does the same when you have installed, updated or removed effects. The effects themselves are only read.
-
-The MPC keeps all these pictures in its memory. To save some, 8-Rack stores knobs with many steps with fewer of them, and
-a picture that several effects share only once.
-
-The MPC also builds every element of every screen each time you open 8-Rack. A few effects have screens so large that
-opening would take seconds. Those wait until you use the effect: load it once, CHAIN says SCREENS READY again after a
-moment, remove 8-Rack and insert it again, and from then on its screen is there. Each of them makes opening 8-Rack a little slower. To
-go back, delete `Content/screens.used` in the folder of 8-Rack.
-
-With 41 screens on an MPC Live III, inserting 8-Rack takes about three to four seconds and opening it again one to two.
+The effects themselves are only read, never changed. The MPC keeps all the pictures in its memory. To save some, 8-Rack
+stores knobs with many steps with fewer of them, and a picture that several effects share only once. With 41 screens on an
+MPC Live III, inserting 8-Rack takes about three to four seconds and opening it again one to two.
 
 Not every screen can be shown inside 8-Rack, and very large ones may not fit into the memory. Those effects show their
 knobs instead. `8-Rack-Log.txt` lists them with the reason. If the MPC goes down shortly after new screens were added,

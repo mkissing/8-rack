@@ -24,7 +24,8 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
             if f != ".DS_Store":
                 full = os.path.join(path, f)
                 z.write(full, os.path.join("VST2 Plugins", os.path.relpath(full, os.path.join(here, "build"))))
-    for name in ("README.md", "LICENSE", "LICENSE-EXCEPTIONS.md", "THIRD-PARTY.md"):
+    for name in ("INSTALL.txt", "README.md", "LICENSE", "LICENSE-EXCEPTIONS.md", "THIRD-PARTY.md"):
+        if not os.path.exists(os.path.join(top, name)): continue
         z.write(os.path.join(top, name), name)
     z.write(os.path.join(sdk, "LICENSE"), "licenses/MPC-Plugin-Builder-SDK.txt")
     for name in ("chain.png", "master.png"):

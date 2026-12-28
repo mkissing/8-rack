@@ -360,6 +360,9 @@ static void rackTests(const std::string& dir)
         other.saveState(again);
         check(std::fabs(other.slot(0).paramValue(3) - 0.7f) < 0.01f && other.slot(0).paramCount() == r.slot(0).paramCount()
               && !other.slot(0).paramText(3).empty(), "rack: any parameter of an effect can be moved and is saved");
+        const char* const units[][3] = {{"1.00", "ms", "1.00 ms"}, {"1.00 ms", "ms", "1.00 ms"}, {"0 %", "%", "0 %"}, {"0%", "%", "0%"}, {"35 ", " %", "35 %"}, {"-6.0", "dB", "-6.0 dB"},
+            {"-6.0 DB", "dB", "-6.0 DB"}, {"-inf", "dB", "-inf dB"}, {"OPEN", "Hz", "OPEN"}, {"1.2 kHz", "Hz", "1.2 kHz"}, {"2.5k", "Hz", "2.5kHz"}, {"2.86 K", "K", "2.86 K"}, {"7", "", "7"}, {"", "ms", ""}, {"1/8", "", "1/8"}};
+        for (const auto& u : units) check(rack::withUnit(u[0], u[1]) == u[2], (std::string("unit once: \"") + u[0] + "\" and \"" + u[1] + "\"").c_str());
         check(ok && missing.empty() && again == state && other.slotAt(0) == 5, "rack state: everything back, byte for byte");
 
         Rack same(hostClock);

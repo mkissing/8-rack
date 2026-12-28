@@ -75,7 +75,7 @@ def install():      # as from the zip
 
 version = json.loads(read(PLUGIN, "plugin.json"))["version"]
 source = read(PLUGIN, "src", "Plugin.cpp")
-check('kVersion = "%s"' % version in source and "i.version = %d;" % int(version.replace(".", "")) in source, "the same version everywhere")
+check('kVersion = "%s"' % version in source and "i.version = %d;" % sum(int(n) * f for n, f in zip(version.split("."), (10000, 100, 1))) in source, "the same version everywhere")
 
 # ----- The plain screen
 page = json.loads(read(PLUGIN, "skins", "TUI.json"))["pageData"]
