@@ -86,6 +86,11 @@ for tab in page["tabs"]:
             if param not in banks[tab["fnKeyIndex"] + 1, tab["fnKeySubIndex"] + 1] and param not in (3, 315, 316):
                 lost.append(param)
 check(touch > 140 and not lost, "touching a knob or fader brings the Q-Links to it")
+controls = [i for t in page["tabs"] for i in t["componentDefinition"]["componentsData"] + parts["controls 0"]["componentsData"] if i["componentData"]["type"].startswith("touch ")]
+check(all(i["bounds"]["acceptsHWFocus"] == "Yes" for i in controls), "touching them gives them to the data wheel")
+effect_page = [i for i in page["tabs"][1]["componentDefinition"]["componentsData"] if i["componentData"]["type"] == "controls 0"]
+check(page["tabs"][1]["tabName"] == "EFFECT" and [i["bounds"]["additionalInvalidatingHandles"] for i in effect_page] == [["IndexedEnabling/0/64/Parameter 6"]],
+      "an effect without a screen shows its controls on EFFECT")
 browse = [i["bounds"]["additionalInvalidatingHandles"] for i in json.loads(tui)["pageData"]["tabs"][0]["componentDefinition"]["componentsData"]
           if i["handle remapping"]["map"][0]["value"] == "Parameter 44"]
 check(all(["IndexedEnabling/0/2/Parameter 1", "IndexedEnabling/0/4/Parameter %d" % (24 + p), "IndexedEnabling/%d/8/Parameter 2" % p] in browse for p in range(8)),

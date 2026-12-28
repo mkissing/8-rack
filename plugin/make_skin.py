@@ -76,18 +76,22 @@ def tap(param, x, y, w, h, when=(), index=1, group=1):
 
 
 def turned(kind, data, param, x, y, w, h, when):
-    """A control that brings the Q-Links to itself when it is touched."""
+    """A control that brings the Q-Links to itself when it is touched, and the data wheel: that turns what has the focus."""
     global items
     name = "touch %s %s %d %d" % (kind, data.get("thumbImage") or data.get("filmStrip"), w, h)
     if all(d["key"] != name for d in defs):
         outside, items = items, []
         entry(kind, data, GUARD, 0, 0, w, h)
-        items[0]["handle remapping"]["map"] = []
+        if data.get("thumbImage") != "line.png":      # its area is the whole display, the grip has the ring
+            entry("Focus", {"version": 1, "backgroundColour": "0", "outlineColour": WHITE, "backgroundInset": 0.0, "outlineThickness": 2.0}, GUARD, 0, 0, w, h)
+            items[1]["bounds"]["whenVisible"] = "WhenFocussed"
+        for item in items:
+            item["handle remapping"]["map"] = []
         inside = component("0", items)
         inside["actions"] = [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Data", "additionalData": ""}]
         defs.append({"key": name, "value": inside})
         items = outside
-    entry(name, {"version": 1, "handleName": "Data"}, param, x, y, w, h, when)
+    entry(name, {"version": 1, "handleName": "Data"}, param, x, y, w, h, when, focus="Yes")
 
 
 def fader(param, thumb, x, y, w, h, when=()):
@@ -337,19 +341,9 @@ for folder in EFFECTS:
         spent += need
     if BUDGET is not None:
         print("  %-8s %s%s" % ("skipped" if problem else "taken", os.path.basename(folder), ": " + problem if problem else ""))
-for sub in range(max([1] + [len(names) for _, names, _ in own])):
-    covered = [k + 1 for k, (_, names, _) in enumerate(own) if len(names) > sub]
-    picture("own.png", *page)
-    heading(160, 190, 60, 36)
-    text("This effect has no screen of its own here yet.", 34, WHITE, 160, 270, 960, 60, align="left")
-    text("You find all its controls under CONTROLS.", 34, SOFT, 160, 330, 960, 60, align="left")
-    for k in covered:
-        entry(own[k - 1][1][sub], {"version": 1, "handleName": "Data"}, GUARD, 0, 0, 1280, 628, [at(SKIN, k, SKINS)], focus="Children")
-    finish("EFFECT", 1, sub, [DIRECT + 16 * sub + i for i in range(16)], [])
 
-# ----- CONTROLS: every parameter, 16 at a time
-for sub in range(8):
-    first = 16 * sub
+
+def controls(first):    # 16 parameters of the selected effect
     picture("controls.png", *page)
     x, y, w, h = L.HEAD
     heading(x + 20, y, h, 34)
@@ -358,8 +352,27 @@ for sub in range(8):
         knob(first + i, *L.large(i))
     nothing = [span(COUNT, 0, first, DIRECTS + 1) if first else at(COUNT, 0, DIRECTS + 1)]
     picture("own.png", *page, nothing)
-    text("No more controls here." if sub else "No effect selected. Tap a slot under CHAIN.", 34, WHITE, 160, 270, 960, 60, when=nothing, align="left")
-    finish("CONTROLS", 2, sub, [DIRECT + first + i for i in range(16)], ["14 %d 1252 136" % (79 + 136 * r) for r in range(4)])
+    text("No more controls here." if first else "No effect selected. Tap a slot under CHAIN.", 34, WHITE, 160, 270, 960, 60, when=nothing, align="left")
+
+
+for sub in range(max([1] + [len(names) for _, names, _ in own])):
+    covered = [k + 1 for k, (_, names, _) in enumerate(own) if len(names) > sub]
+    controls(16 * sub)          # an effect without a screen of its own shows its controls right here
+    defs.append({"key": "controls %d" % sub, "value": component(DARK, items)})
+    items = []
+    bare = [k for k in range(len(own) + 1) if k not in covered]
+    for k in bare:
+        if k - 1 not in bare:
+            last = next(n for n in range(k, len(own) + 2) if n + 1 not in bare)
+            entry("controls %d" % sub, {"version": 1, "handleName": "Data"}, GUARD, *page, [span(SKIN, k, last, SKINS)], focus="Children")
+    for k in covered:
+        entry(own[k - 1][1][sub], {"version": 1, "handleName": "Data"}, GUARD, 0, 0, 1280, 628, [at(SKIN, k, SKINS)], focus="Children")
+    finish("EFFECT", 1, sub, [DIRECT + 16 * sub + i for i in range(16)], [])
+
+# ----- CONTROLS: every parameter, 16 at a time
+for sub in range(8):
+    controls(16 * sub)
+    finish("CONTROLS", 2, sub, [DIRECT + 16 * sub + i for i in range(16)], ["14 %d 1252 136" % (79 + 136 * r) for r in range(4)])
 
 # ----- MASTER: where the bands meet, for all slots, and the band of every slot
 picture("master.png", *page)
