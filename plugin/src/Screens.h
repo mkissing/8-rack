@@ -13,7 +13,8 @@ namespace rack {
 struct ScreenJob
 {
     // Same numbers as in Plugin.cpp and make_skin.py
-    int direct = 0, directs = 0, names = 0;             // first parameter that is a knob, how many, first one that is its name
+    // The effect's parameter n is the rack's direct + n, from directs on far + n - directs. Its name likewise.
+    int direct = 0, directs = 0, names = 0, far = 0, fars = 0, farNames = 0, farNamed = 0;
     int skin = 0, skins = 0;                            // parameter that says which screen is shown, its steps
     std::vector<int> aliases;                           // parameters that stand in for one with a list of choices
     std::string rack;                                   // the rack's own folder
@@ -21,7 +22,7 @@ struct ScreenJob
     std::string run;                                    // tells this run of the MPC software from the ones before
     unsigned long long memory = 0;                      // bytes that decoded pictures may take
     std::function<bool()> stop;                         // asked often
-    std::function<void()> begin;                        // there is something to do
+    std::function<void(int, int)> progress;             // screens done, effects with a screen; the first call says there is something to do
     std::function<void(const std::string&)> log;
 };
 

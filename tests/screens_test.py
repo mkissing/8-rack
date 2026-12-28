@@ -16,18 +16,18 @@ def check(ok, what):
     print("PASS " if ok else "FAIL ", what)
 
 
-def png(w, h):
+def png(w, h, tone=0):
     chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes((w + 1) * h))) + chunk(b"IEND", b"")
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(b"\0" + bytes([(tone + y) % 256]) * w for y in range(h)))) + chunk(b"IEND", b"")
 
 
-def effect(name, size=(20, 20), image="a.png", parameter=5, choices=(7,), pages=1, extra=None, text=None, files=()):
+def effect(name, size=(20, 20), image="a.png", parameter=5, choices=(7,), pages=1, extra=None, text=None, files=(), tone=0):
     folder = os.path.join(ROOT, "VST2 Plugins", name)
     os.makedirs(os.path.join(folder, "Plugin Skins"))
     with open(os.path.join(folder, "plugin.json"), "w") as f:
         json.dump({"name": name, "kind": "effect"}, f)
     with open(os.path.join(folder, "Plugin Skins", "a.png"), "wb") as f:
-        f.write(png(*size))
+        f.write(png(*size, tone))
     tabs = [{"tabName": "X", "componentDefinition": {"image": image, "value": "Parameter %d" % parameter, "more": extra}} for _ in range(pages)]
     if text is None:
         text = json.dumps({"pageData": {"componentDefinitions": {"importFiles": list(files), "localComponentDefinitions": []}, "tabs": tabs,
@@ -105,20 +105,20 @@ check(page["tabs"][1]["tabName"] == "EFFECT" and [i["componentData"]["type"] for
 shutil.rmtree(ROOT, ignore_errors=True)
 install()
 check(run()[2] == "current", "no effects: nothing to do")
-effect("A - VST - Good", size=(10, 10), pages=3); effect("B - VST - Huge", size=(9000, 9000)); effect("C - VST - Far", parameter=200)
+effect("A - VST - Good", size=(10, 10), pages=3); effect("B - VST - Huge", size=(9000, 9000)); effect("C - VST - Far", parameter=2000)
 effect("D - VST - Escape", image="../../A - VST - Good/Plugin Skins/a.png"); effect("E - VST - Cut", text='{"pageData": {'); effect("F - VST - Fine", choices=(7, 9))
 effect("G - VST - Deep", text="[" * 100000); effect("H - VST - Absolute", image="/etc/a.png"); effect("I - VST - Import", files=["/home/x.json"])
 effect("J - VST - Named", size=(30, 30), extra={"componentData": {"type": "Label", "data": {"type": "Name", "handleName": "Parameter 4"}}}, files=["/usr/share/Akai/x.json"])
-effect("K - VST - Many", choices=range(100), size=(31, 31)); effect("L - VST - Choices", choices=(1, 1))
+effect("K - VST - Many", choices=range(100), size=(31, 31)); effect("L - VST - Twice", choices=(1, 1), size=(32, 32))
 before = snapshot()
 start, shown, result, out = run()
-check(start == 1 and shown == 0 and result == "ready" and taken() == ["A", "F", "J", "K"], "takes what fits, leaves out the rest")
-check(out.count("left out") == 8 and "BEGIN" in out, "names what was left out")
+check(start == 1 and shown == 0 and result == "ready" and taken() == ["A", "F", "J", "K", "L"], "takes what fits, leaves out the rest")
+check(out.count("left out") == 7 and "PROGRESS 0 of 12" in out and "PROGRESS 5 of 12" in out, "names what was left out")
 check(snapshot() == before, "the effects are untouched")
 tui = read(SKINS, "TUI.json")
 page = json.loads(tui)["pageData"]
 pictures = re.findall(r'"(fx/[^"]+)"', tui)
-check(len(set(pictures)) == 4 and all(os.path.isfile(os.path.join(SKINS, p)) for p in pictures), "every picture is there")
+check(len(set(pictures)) == 5 and all(os.path.isfile(os.path.join(SKINS, p)) for p in pictures), "every picture is there")
 check('"value":"Parameter 56"' in tui, "controls lead to the effect")
 check('"type":"Value","handleName":"Parameter 183"' in tui and "/usr/share/Akai/x.json" in page["componentDefinitions"]["importFiles"], "parameter names and the MPC's own parts work")
 keys = [c["key"] for c in page["replacementStrings"]]
@@ -133,7 +133,7 @@ for sub, t in enumerate(tabs):
         for k in range(int(rule[1]), int(rule[2] if rule[0] == "RangedEnabling" else rule[1]) + 1):
             once, seen[k] = once and k not in seen, i["componentData"]["type"]
     names = {d["key"] for d in page["componentDefinitions"]["localComponentDefinitions"]}
-    once = once and sorted(seen) == list(range(5)) and set(seen.values()) <= names and seen[0] == "controls %d" % sub and (seen[1] != seen[0])
+    once = once and sorted(seen) == list(range(6)) and set(seen.values()) <= names and seen[0] == "controls %d" % sub and (seen[1] != seen[0])
     once = once and (seen[2] == seen[0]) == (sub > 0)
 links = json.loads(read(SKINS, "Q-Links.json"))["Screen Mode Q-Links"]["map"]
 check(len(tabs) == 3 and once and [t["tabName"] for t in page["tabs"]].index("EFFECT") == 1, "every effect has exactly one screen on each page of EFFECT")
@@ -141,18 +141,18 @@ check(sorted((t["fnKeyIndex"] + 1, t["fnKeySubIndex"] + 1) for t in page["tabs"]
 check(not [f for f in snapshot(True) if f.endswith(".new") or f.endswith("busy")], "nothing is left lying around")
 
 # ----- Later starts
-check(run()[1:3] == (4, "current"), "second start: nothing to do")
-shutil.rmtree(os.path.join(ROOT, "VST2 Plugins", "F - VST - Fine")); effect("M - VST - New")
+check(run()[1:3] == (5, "current"), "second start: nothing to do")
+shutil.rmtree(os.path.join(ROOT, "VST2 Plugins", "F - VST - Fine")); effect("M - VST - New", tone=9)
 old = set(os.listdir(os.path.join(SKINS, "fx")))
-check(run()[2] == "ready" and taken() == ["A", "M", "J", "K"], "effects come and go")
+check(run()[2] == "ready" and taken() == ["A", "M", "J", "K", "L"], "effects come and go")
 check(run()[2] == "current" and old <= set(os.listdir(os.path.join(SKINS, "fx"))), "a rack that is still open keeps its pictures")
 os.remove(os.path.join(CONTENT, "screens.trial"))       # what trialPassed() does
-check(run("2")[2] == "current" and len(os.listdir(os.path.join(SKINS, "fx"))) == 4, "the next run cleans up")
+check(run("2")[2] == "current" and len(os.listdir(os.path.join(SKINS, "fx"))) == 5, "the next run cleans up")
 install()
-check(run("2")[1:3] == (0, "ready") and len(taken()) == 4, "a new version of the rack: taken over again")
+check(run("2")[1:3] == (0, "ready") and len(taken()) == 5, "a new version of the rack: taken over again")
 
 # ----- When things go wrong
-effect("N - VST - Later")
+effect("N - VST - Later", tone=50)
 state = {f: t for f, t in snapshot(True).items() if "trial" not in f}
 stops = set()
 for n in range(60):
@@ -177,9 +177,9 @@ check(run("5")[0] == 1, "new screens on trial")
 start, shown, result, _ = run("6")
 check((start, shown, result) == (0, 0, "ready") and os.path.exists(os.path.join(CONTENT, "screens.limit")), "the MPC went down with new screens: plain screen, half the memory, new try")
 limit = int(read(CONTENT, "screens.limit"))
-check(0 < limit < 20 << 10 and 0 < len(taken()) < 6, "the new try stays below the limit")
+check(0 < limit < 20 << 10 and 0 < len(taken()) < 7, "the new try stays below the limit")
 before = snapshot(True)
-effect("P - VST - Last", size=(2, 2))
+effect("P - VST - Last", size=(2, 2), tone=99)
 if os.geteuid() != 0:       # nobody can lock out root
     folders = [path for path, _, _ in os.walk(RACK)]
     for f in folders: os.chmod(f, 0o555)
@@ -192,5 +192,45 @@ check(run("6")[2] == "ready" and "P" in taken(), "works again afterwards")
 with open(os.path.join(SKINS, "TUI.json"), "a") as f:
     f.write(" ")
 check(run("6")[1:3] == (0, "ready"), "screen and list do not belong together: not used, made anew")
+
+# ----- Large effects
+shutil.rmtree(ROOT)
+install()
+strip = {"filmStrip": "a.png", "numFrames": 101, "handleName": "Data"}
+effect("A - VST - Strip", size=(8, 1010), extra=strip); effect("B - VST - Same", size=(8, 1010), extra=strip, choices=range(120))
+effect("C - VST - Broken", size=(8, 1010), extra=strip, tone=1)
+effect("D - VST - Far", size=(9, 9), parameter=1000, choices=(637,), extra={"data": {"type": "Name", "handleName": "Parameter 400"}})
+effect("E - VST - Pages", pages=28); effect("F - VST - Too Many", pages=29, tone=3); effect("G - VST - Names", extra={"data": {"type": "Name", "handleName": "Parameter 600"}})
+effect("H - VST - More", choices=range(200, 400), tone=4)
+broken = os.path.join(ROOT, "VST2 Plugins", "C - VST - Broken", "Plugin Skins", "a.png")
+with open(broken, "rb") as f:
+    data = bytearray(f.read())
+data[60] ^= 255
+with open(broken, "wb") as f:
+    f.write(data)
+out = run()
+check(out[2] == "ready" and sorted(taken()) == ["A", "B", "C", "D", "E", "H"] and out[3].count("left out") == 2, "far parameters, many choices, many pages")
+tui = read(SKINS, "TUI.json")
+page = json.loads(tui)["pageData"]
+parts = {d["key"]: json.dumps(d["value"]) for d in page["componentDefinitions"]["localComponentDefinitions"]}
+thin = [p for p in os.listdir(os.path.join(SKINS, "fx")) if "-33." in p]
+with open(os.path.join(SKINS, "fx", thin[0]), "rb") as f:
+    data = f.read()
+at, rows = data.index(b"IDAT"), []
+raw = zlib.decompress(data[at + 4:at + 4 + int.from_bytes(data[at - 4:at], "big")])
+frames = [raw[9 * 10 * k + 1] for k in range(33)]
+check(len(thin) == 1 and tui.count('"numFrames":33') == 2 and int.from_bytes(data[20:24], "big") == 330 and frames == [int(k * 100 / 32 + 0.5) * 10 % 256 for k in range(33)],
+      "long film strips are thinned, the same one is there once")
+own = len(re.findall(r'"numFrames": *101\b', read(CONTENT, "screen.json")))        # the rack's
+check(tui.count('"numFrames":101') == own + 1, "a strip that cannot be read stays as it is")
+far = next(v for k, v in parts.items() if '"Parameter %d"' % (456 + 1000 - 128) in v)
+check('"handleName": "Parameter %d"' % (1544 + 400 - 128) in far and "637" in read(CONTENT, "skins.txt"), "parameters behind the first 128 and their names")
+check(len(page["replacementStrings"]) == 9 + 200, "lists of choices are shared")
+tabs = [(t["tabName"], t["fnKeyIndex"], t["fnKeySubIndex"]) for t in page["tabs"]]
+check(len(tabs) == 32 and len(set(t[1:] for t in tabs)) == 32 and max(t[2] for t in tabs) == 7 and tabs == sorted(tabs, key=lambda t: t[1:]), "no more pages than the MPC takes")
+where = [t["tabName"] for t in page["tabs"] for i in t["componentDefinition"]["componentsData"] if re.search(r" page \d+$", i["componentData"]["type"]) and i["bounds"]["additionalInvalidatingHandles"][0].split("/")[1] == str(taken().index("E") + 1)]
+check([where.count(n) for n in ("EFFECT", "EFFECT 2", "EFFECT 3", "CONTROLS")] == [8, 8, 6, 6], "all 28 pages of an effect can be reached")
+names = set(parts)
+check(all(i["componentData"]["type"] in names for t in page["tabs"] if t["tabName"].startswith("EFFECT") for i in t["componentDefinition"]["componentsData"]), "no page points to nowhere")
 print("Result: %d of %d passed" % (sum(results), len(results)))
 sys.exit(0 if all(results) else 1)

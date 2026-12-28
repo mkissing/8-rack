@@ -7,13 +7,21 @@
 
 #define API extern "C" __attribute__((visibility("default")))
 
+#if CASE == 12       // healthy, with more than 128 parameters
+static float values[200] = {1.0f};
+#else
 static float values[3] = {0.25f, 0.5f, 0.75f};
+#endif
 static VstIntPtr dispatch(AEffect* e, VstInt32 op, VstInt32 i, VstIntPtr, void* p, float)
 {
 #if CASE == 8
     if (op == effClose) usleep(150000);     // slow to close
 #endif
     if (op == effClose) std::free(e);
+#if CASE == 12
+    if (op == effGetParamName) { std::sprintf((char*)p, "Param %d", (int)i + 1); return 0; }
+    if (op == effGetParamDisplay) { std::sprintf((char*)p, "%.2f", values[i]); return 0; }
+#endif
     if (op == effGetParamName) std::sprintf((char*)p, "P%d", (int)i);
     if (op == effGetParamDisplay) { std::memset(p, 'x', 300); ((char*)p)[300] = 0; }    // far over the VST2 limit
     return 0;
@@ -57,7 +65,7 @@ API AEffect* VSTPluginMain(audioMasterCallback)
 #endif
     e->magic = CASE == 3 ? 0x1234 : kEffectMagic;
     e->dispatcher = dispatch; e->setParameter = setP; e->getParameter = getP; e->processReplacing = run;
-    e->numParams = 3; e->numPrograms = 1; e->numInputs = CASE == 4 ? 1 : 2; e->numOutputs = 2;
+    e->numParams = sizeof(values) / sizeof(values[0]); e->numPrograms = 1; e->numInputs = CASE == 4 ? 1 : 2; e->numOutputs = 2;
     e->flags = effFlagsCanReplacing; e->uniqueID = 0x42616400 + CASE; e->version = 1;
     if (CASE == 10) e->initialDelay = 64;
     return e;       // CASE 5: healthy, but without chunk support

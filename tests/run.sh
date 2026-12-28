@@ -21,7 +21,7 @@ job() { while [ "$(jobs -rp | wc -l)" -ge "$MAX" ]; do sleep 0.05; done; "$@" & 
 finish() { local p; for p in "${PIDS[@]}"; do wait "$p"; done; PIDS=(); }
 for n in StereoDelay Bloom Cathedral Sympathy; do job $CXX -w $SO "${INC[@]}" "$SDK/examples/$n/src/$n.cpp" -o "$B/$n.so"; done
 job $CXX -w $SO "${INC[@]}" "$SDK/examples/SimpleSynth/src/SimpleSynth.cpp" -o "$B/synth.so"
-for c in 1 2 3 4 5 6 7 8 9 10 11; do job $CXX -w $SO "${INC[@]}" -DCASE=$c "$H/tests/BadPlugin.cpp" -o "$B/bad$c.so"; done
+for c in 1 2 3 4 5 6 7 8 9 10 11 12; do job $CXX -w $SO "${INC[@]}" -DCASE=$c "$H/tests/BadPlugin.cpp" -o "$B/bad$c.so"; done
 echo "not a library" > "$B/text.so"
 mkdir -p "$B/rack/VST" "$B/rack/Content"
 echo '{"name": "Rack PoC"}' > "$B/rack/plugin.json"      # marks the plugin folder
@@ -48,11 +48,13 @@ P=$(drive d1); PA=$(drive d2); PT=$(drive d3); PS=$(drive d4)
 [ -n "$WITH_H2" ] && job $CXX $WARN $SO "${INC[@]}" -fsanitize=thread "${H2SRC[@]}" -o "$PT" $LIBS
 # The rack plugin stands in the place of the H2 test in the same tree.
 python3 "$H/plugin/make_skin.py"
-MR=("$H/plugin/src/Plugin.cpp" "$H/plugin/src/Screens.cpp" "$H/plugin/src/HostCore.cpp" "$H/plugin/src/HostChain.cpp")
+MR=("$H/plugin/src/Plugin.cpp" "$H/plugin/src/Screens.cpp" "$H/plugin/src/Strip.cpp" "$H/plugin/src/HostCore.cpp" "$H/plugin/src/HostChain.cpp")
 M=$(drive m1); MA=$(drive m2); MT=$(drive m3); MS=$(drive m4)
-skins() { local f; f=$(dirname "$(dirname "$1")"); cp -R "$H/plugin/Content" "$f/Content"; cp -R "$H/plugin/skins" "$f/Plugin Skins"; }
+skins() { local f; f=$(dirname "$(dirname "$1")"); cp -R "$H/plugin/Content" "$f/Content"; cp -R "$H/plugin/skins" "$f/Plugin Skins"
+  f="$f/../R - VST - Many"; mkdir -p "$f/VST"; cp "$B/bad12.so" "$f/VST/x.so"     # an effect with 200 parameters
+  echo '{"name": "Many", "manufacturer": "Test", "kind": "effect", "file64": "VST/x.so", "fileNative": "VST/x.so"}' > "$f/plugin.json"; }
 skins "$M"; skins "$MA"; skins "$MT"; skins "$MS"
-job $CXX $WARN -fsanitize=address,undefined -fno-sanitize-recover=all "$H/tests/take.cpp" "$H/plugin/src/Screens.cpp" -o "$B/take" $LIBS
+job $CXX $WARN -fsanitize=address,undefined -fno-sanitize-recover=all "$H/tests/take.cpp" "$H/plugin/src/Screens.cpp" "$H/plugin/src/Strip.cpp" -o "$B/take" $LIBS
 job $CXX $WARN $SO "${INC[@]}" "${MR[@]}" -o "$M" $LIBS
 job $CXX $WARN $SO "${INC[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all "${MR[@]}" -o "$MA" $LIBS
 job $CXX $WARN $SO "${INC[@]}" -fsanitize=thread "${MR[@]}" -o "$MT" $LIBS

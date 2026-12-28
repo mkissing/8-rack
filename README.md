@@ -15,7 +15,8 @@ eight other VST2 effect plugins and plays them in series.
 * On/off, dry/wet and level for every slot
 * Multiband: every slot works on the full signal or only on LOW, MID or HIGH. One pair of crossover frequencies for the
   whole rack
-* Knobs for the first 128 parameters of every effect, on the touch screen and on the Q-Links
+* Knobs for the first 128 parameters of every effect, on the touch screen and on the Q-Links. The effect's own screen
+  reaches up to 1024
 * Everything is saved with the project. If an effect is missing later, its settings are kept
 * An effect that crashed the MPC while it was loading is blocked at the next start
 * Shows the original screens of your installed effects, copied on the MPC itself
@@ -63,7 +64,11 @@ Automation of dry/wet and of the first eight knobs waits as well. The list close
 
 8-Rack comes without the artwork of other makers. The first time you insert it, it copies the screens of the effects
 installed on your MPC into its own folder. That happens in the background and takes a few seconds to a minute. The
-display on CHAIN says SCREENS READY when it is done: then remove 8-Rack and insert it again, or open your project again.
+display on CHAIN counts them and says SCREENS READY when it is done, with the number of screens and the time it took. Then
+remove 8-Rack and insert it again, or open your project again.
+
+The MPC keeps all these pictures in its memory. To save some, 8-Rack stores knobs with many steps with fewer of them, and
+a picture that several effects share only once.
 
 It does the same when you have installed, updated or removed effects. The effects themselves are only read.
 

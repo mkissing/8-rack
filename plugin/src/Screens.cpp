@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE-EXCEPTIONS.md)
 #include "Screens.h"
+#include "Strip.h"
 
 #include <algorithm>
 #include <cctype>
@@ -20,13 +21,15 @@
 namespace rack {
 namespace {
 
-constexpr const char* kFormat = "screens 1";            // change it when the result changes: everything is taken over anew
+constexpr const char* kFormat = "screens 2";            // change it when the result changes: everything is taken over anew
 constexpr size_t kMaxFile = 64u << 20, kMaxPicture = 256u << 20;
-constexpr int kMaxDepth = 64, kMaxPages = 8;
+constexpr int kMaxDepth = 64;
+constexpr int kPerKey = 8, kEffectPages = 22, kMaxPages = 28;   // the MPC takes 8 pages per function key and 32 in all, see assemble()
 
 struct Unfit : std::runtime_error { using std::runtime_error::runtime_error; };      // this effect cannot be taken over
 struct Trouble : std::runtime_error { using std::runtime_error::runtime_error; };    // the drive does not play along
 struct Stopped {};
+struct Again {};                                                                      // a picture turned out to be different
 
 // ----- JSON. Keeps the order of the members and even members that are there twice: the MPC reads some old files so.
 struct Json
@@ -266,19 +269,52 @@ std::string hash(const std::string& s)      // FNV-1a: names a folder, protects 
 // ----- One effect
 struct Taken
 {
-    std::string folder, id;                     // id: folder of its pictures
+    std::string folder, id;                     // id: prefix of its components
     std::vector<std::string> pages;             // names of the components that hold its pages
     std::vector<Json> parts;
     std::vector<std::string> imports;
     std::vector<std::pair<int, int>> aliases;
-    std::set<std::string> pictures;
-    unsigned long long memory = 0, disk = 0;
+    std::set<std::string> pictures;             // names on the shelf
+};
+
+// All pictures lie in one folder, named after what is in them, so the same picture of two effects is there once.
+struct Shelf
+{
+    struct Picture { std::string from; int frames = 1, keep = 1; unsigned long long memory = 0, disk = 0; };
+    std::map<std::string, Picture> pictures;                                // by name
+    std::map<std::pair<std::string, int>, std::string> names;               // by source and frames
+    size_t copied = 0;
+    std::set<std::string> whole;                                            // sources that could not be thinned
+
+    void keepWhole(const std::string& path, int frames) { whole.insert(path); names.erase({path, frames}); }     // and a new name for it
+
+    // Empty: the picture is missing in the effect as well.
+    std::string add(const std::string& path, int frames)
+    {
+        const auto known = names.find({path, frames});
+        if (known != names.end()) return known->second;
+        std::string data;
+        std::string& name = names[{path, frames}];
+        if (!read(path, data)) return name;
+        Picture p;
+        p.from = path;
+        PngInfo info;
+        const bool png = pngInfo(data, info);
+        const unsigned long long size = png ? (unsigned long long)info.width * info.height * 4 : 1280ull * 628 * 4;    // decoded
+        if (size > kMaxPicture) { names.erase({path, frames}); throw Unfit("has a picture that is too large"); }
+        if (png && info.simple && frames >= 64 && info.height % (unsigned)frames == 0 && !whole.count(path)) { p.frames = frames; p.keep = fewerFrames(frames); }
+        p.memory = size / (unsigned)p.frames * (unsigned)p.keep;
+        p.disk = data.size();
+        name = hash(data) + (p.keep < p.frames ? "-" + std::to_string(p.keep) : "") + path.substr(path.find_last_of('.'));
+        pictures.emplace(name, p);
+        return name;
+    }
 };
 
 class Adoption
 {
 public:
-    Adoption(const ScreenJob& job, const std::string& folder, const std::string& id, std::vector<std::string>& lists) : job_(job), lists_(lists)
+    Adoption(const ScreenJob& job, const std::string& folder, const std::string& id, std::vector<std::string>& lists, Shelf& shelf) : job_(job), lists_(lists), shelf_(shelf)
     {
         out_.folder = baseName(folder);
         out_.id = id;
@@ -317,7 +353,8 @@ public:
             for (const Json& c : choices->list)
             {
                 const int n = parameter(c.at("key").text);
-                if (n < 0 || n >= job_.directs || alias_.count(n)) throw Unfit("a list of choices for a parameter out of reach");
+                if (std::any_of(choices->list.data(), &c, [&](const Json& d) { return d.at("key").text == c.at("key").text && written(d.at("value")) == written(c.at("value")); })) continue;      // twice the same
+                if (n < 0 || n >= job_.directs + job_.fars || alias_.count(n)) throw Unfit("a list of choices for a parameter out of reach");
                 const std::string list = written(c.at("value"));
                 size_t i = 0;
                 while (i < lists_.size() && (lists_[i] != list || std::any_of(out_.aliases.begin(), out_.aliases.end(), [&](auto& a) { return a.first == (int)i; }))) ++i;
@@ -332,9 +369,14 @@ public:
             part(prefix() + d.at("key").text, d.at("value"));
         }
         overlay_ = false;
-        for (Json& tab : page.at("tabs").list)
+        std::vector<Json>& tabs = page.at("tabs").list;
+        auto place = [](const Json& t) {        // the file may have them in any order
+            const Json *key = t.find("fnKeyIndex"), *sub = t.find("fnKeySubIndex");
+            return (key != nullptr ? std::atoi(key->text.c_str()) * 100 : 0) + (sub != nullptr ? std::atoi(sub->text.c_str()) : 0);
+        };
+        std::stable_sort(tabs.begin(), tabs.end(), [&](const Json& a, const Json& b) { return place(a) < place(b); });
+        for (Json& tab : tabs)
         {
-            if ((int)out_.pages.size() == kMaxPages) break;
             if (Json* own = tab.find("componentDefinition"))
             {
                 out_.pages.push_back(prefix() + "page " + std::to_string(out_.pages.size()));
@@ -347,7 +389,7 @@ public:
             }
         }
         if (out_.pages.empty()) throw Unfit("has no pages");
-        for (const std::string& p : out_.pictures) weigh(p);
+        if ((int)out_.pages.size() > kMaxPages) throw Unfit("has " + std::to_string(out_.pages.size()) + " pages");
         return std::move(out_);
     }
 
@@ -382,9 +424,9 @@ private:
             from = end;
             if (end == at + 10) continue;
             const long n = std::strtol(s.c_str() + at + 10, nullptr, 10);
-            if (n >= job_.directs) throw Unfit("uses parameter " + std::to_string(n) + ", out of reach");
+            if (n >= job_.directs + job_.fars) throw Unfit("uses parameter " + std::to_string(n) + ", out of reach");
             const auto a = alias_.find((int)n);
-            out += std::to_string(a != alias_.end() ? a->second : job_.direct + (int)n);
+            out += std::to_string(a != alias_.end() ? a->second : n < job_.directs ? job_.direct + (int)n : job_.far + (int)n - job_.directs);
         }
         return out + s.substr(from);
     }
@@ -396,8 +438,8 @@ private:
         const size_t slash = handle.find_last_of('/');      // names need no modifiers
         const std::string bare = slash == std::string::npos ? handle : handle.substr(slash + 1);
         const int n = parameter(bare);
-        if (n >= job_.directs) throw Unfit("uses parameter " + std::to_string(n) + ", out of reach");
-        if (n >= 0) return "Parameter " + std::to_string(job_.names + n);
+        if (n >= job_.directs + job_.farNamed) throw Unfit("shows the name of parameter " + std::to_string(n) + ", out of reach");
+        if (n >= 0) return "Parameter " + std::to_string(n < job_.directs ? job_.names + n : job_.farNames + n - job_.directs);
         return bare == "Invalid" || bare.find('*') != std::string::npos ? std::string("Invalid") : "Name of " + bare;
     }
 
@@ -406,6 +448,18 @@ private:
         if (v.kind == Json::kList) { for (Json& i : v.list) convert(i, key); return; }
         if (v.kind == Json::kObject)
         {
+            if (Json* number = v.find("numFrames"))
+                for (const char* strip : {"filmStrip", "image"})
+                {
+                    Json* const picture = v.find(strip);
+                    if (picture == nullptr || picture->kind != Json::kText || !isPicture(picture->text)) continue;
+                    const std::string name = shelve(picture->text, std::atoi(number->text.c_str()));
+                    const auto p = shelf_.pictures.find(name.substr(3));
+                    if (p != shelf_.pictures.end() && p->second.keep < p->second.frames) *number = Json::number(p->second.keep);
+                    for (auto& m : v.members) if (&m.second != picture && &m.second != number) convert(m.second, m.first);
+                    picture->text = name;
+                    return;
+                }
             if (named_)
             {
                 Json* map = v.find("map");
@@ -441,31 +495,23 @@ private:
         }
         if (v.kind != Json::kText) return;
         if ((key == "type" || key == "additionalData") && known_.count(v.text)) v.text = prefix() + v.text;
-        else if (isPicture(v.text) && key != "text")
-        {
-            if (v.text[0] == '/' || v.text.find("..") != std::string::npos || v.text.find('\\') != std::string::npos) throw Unfit("picture outside its folder");
-            out_.pictures.insert(v.text);
-            v.text = "fx/" + out_.id + "/" + v.text;
-        }
+        else if (isPicture(v.text) && key != "text") v.text = shelve(v.text, 1);
         else if (key != "text") v.text = moved(v.text);
     }
     void convertBut(Json& v, const Json* skip) { for (auto& m : v.members) if (&m.second != skip) convert(m.second, m.first); }
 
-    void weigh(const std::string& picture)
+    std::string shelve(const std::string& picture, int frames)
     {
-        struct stat s;
-        if (::stat((source_ + picture).c_str(), &s) != 0) return;      // it is missing in the effect as well
-        out_.disk += (unsigned long long)s.st_size;
-        unsigned char head[24] = {0};
-        if (std::FILE* f = std::fopen((source_ + picture).c_str(), "rb")) { if (std::fread(head, 1, 24, f) != 24) head[0] = 0; std::fclose(f); }
-        auto number = [&](int at) { return (unsigned long long)head[at] << 24 | (unsigned long long)head[at + 1] << 16 | (unsigned long long)head[at + 2] << 8 | head[at + 3]; };
-        const unsigned long long size = std::memcmp(head, "\x89PNG", 4) == 0 ? number(16) * number(20) * 4 : 1280ull * 628 * 4;    // decoded
-        if (size > kMaxPicture) throw Unfit("has a picture that is too large");
-        out_.memory += size;
+        if (picture[0] == '/' || picture.find("..") != std::string::npos || picture.find('\\') != std::string::npos) throw Unfit("picture outside its folder");
+        const std::string name = shelf_.add(source_ + picture, frames);
+        if (name.empty()) return "fx/missing.png";
+        out_.pictures.insert(name);
+        return "fx/" + name;
     }
 
     const ScreenJob& job_;
     std::vector<std::string>& lists_;
+    Shelf& shelf_;
     std::string source_;
     std::set<std::string> known_;
     std::map<int, int> alias_;
@@ -473,22 +519,26 @@ private:
     Taken out_;
 };
 
-void copyPicture(const std::string& from, const std::string& to, const ScreenJob& job)
+void copyPicture(const Shelf::Picture& p, const std::string& to, Shelf& shelf)
 {
-    std::unique_ptr<std::FILE, int (*)(std::FILE*)> in(std::fopen(from.c_str(), "rb"), std::fclose);
-    if (!in) return;
-    std::FILE* out = std::fopen(to.c_str(), "wb");
-    if (out == nullptr) throw Trouble("cannot write " + to);
-    char block[65536];
-    bool ok = true;
-    for (size_t n; ok && (n = std::fread(block, 1, sizeof(block), in.get())) > 0;)
+    std::string data, thin;
+    if (!read(p.from, data)) throw Trouble("cannot read " + p.from);
+    if (p.keep < p.frames)
     {
-        ok = std::fwrite(block, 1, n, out) == n;
-        ::usleep(500);          // the MPC may be streaming samples from the same drive
-        if (job.stop()) { std::fclose(out); throw Stopped(); }
+        if (!thinStrip(data, p.frames, p.keep, thin)) { shelf.keepWhole(p.from, p.frames); throw Again(); }
+        data.swap(thin);
     }
-    ok = std::fclose(out) == 0 && ok && !std::ferror(in.get());
-    if (!ok) throw Trouble("cannot write " + to);
+    std::FILE* f = std::fopen((to + ".new").c_str(), "wb");
+    if (f == nullptr) throw Trouble("cannot write " + to);
+    bool ok = true;
+    for (size_t at = 0; ok && at < data.size(); at += 65536)
+    {
+        const size_t n = std::min<size_t>(65536, data.size() - at);
+        ok = std::fwrite(data.data() + at, 1, n, f) == n;
+        if ((shelf.copied += n) >= 65536) { shelf.copied = 0; ::usleep(500); }      // the MPC may be streaming samples from the same drive
+    }
+    ok = std::fclose(f) == 0 && ok;
+    if (!ok || std::rename((to + ".new").c_str(), to.c_str()) != 0) throw Trouble("cannot write " + to);
 }
 
 // ----- The rack's own screen
@@ -533,7 +583,6 @@ Result assemble(const ScreenJob& job, const std::vector<Taken>& taken, const std
             if (std::none_of(files.begin(), files.end(), [&](const Json& f) { return f.text == i; })) files.push_back(Json::string(i));
         }
     }
-    pages = std::min(pages, controls.size());
     for (size_t i = 0; i < lists.size(); ++i)
     {
         Json c;
@@ -548,42 +597,61 @@ Result assemble(const ScreenJob& job, const std::vector<Taken>& taken, const std
     const auto tab = std::find_if(tabs.begin(), tabs.end(), [](const Json& t) { return t.at("tabName").is("EFFECT"); });
     const auto link = std::find_if(links.begin(), links.end(), [](const Json& l) { return l.at("Tab").text == "2"; });
     if (tab == tabs.end() || link == links.end()) throw Trouble("Content/screen.json does not fit");
-    std::vector<Json> newTabs, newLinks;
-    for (size_t sub = 0; sub < pages; ++sub)
-    {
-        if (sub > 0) parts.push_back(controls[sub]);        // the first one is there already
-        Json t = *tab, l = *link;
-        t.at("fnKeySubIndex") = Json::number((long long)sub);
-        l.at("SubTab") = Json::number((long long)sub + 1);
-        for (auto& q : l.at("Q-Links").members)
-        {
-            const int n = std::atoi(q.second.text.c_str());
-            if (n >= 0) q.second = Json::number(n + 16 * (long long)sub);
-        }
-        std::vector<Json>& children = t.at("componentDefinition").at("componentsData").list;
+    // Pages 1 to 8 are under EFFECT, 9 to 22 under two keys more, the rest takes the place of CONTROLS from page 3 on
+    // while such an effect is selected: its own pages lead to all of its parameters.
+    const Json effectTab = *tab, effectLink = *link;
+    tabs.erase(tab);
+    links.erase(link);
+    // Screen 0 is no screen. An effect without this page shows something else.
+    auto fill = [&](std::vector<Json>& children, size_t number, const std::string& other) {
         children.clear();
-        // Screen 0 is no screen. An effect without this page shows its controls.
-        auto covered = [&](size_t k) { return k > 0 && k <= taken.size() && taken[k - 1].pages.size() > sub; };
+        auto covered = [&](size_t k) { return k > 0 && k <= taken.size() && taken[k - 1].pages.size() > number; };
         for (size_t k = 0; k <= taken.size(); ++k)
         {
             if (covered(k)) continue;
             size_t last = k;
             while (last < taken.size() && !covered(last + 1)) ++last;
             // The MPC hides a range of a single step.
-            children.push_back(pageEntry("controls " + std::to_string(sub), k == last ? format("IndexedEnabling/%d/%d/Parameter %d", (int)k, job.skins, job.skin)
-                                                                                       : format("RangedEnabling/%d/%d/%d/Parameter %d", (int)k, (int)last, job.skins, job.skin)));
+            children.push_back(pageEntry(other, k == last ? format("IndexedEnabling/%d/%d/Parameter %d", (int)k, job.skins, job.skin)
+                                                          : format("RangedEnabling/%d/%d/%d/Parameter %d", (int)k, (int)last, job.skins, job.skin)));
             k = last;
         }
         for (size_t k = 1; k <= taken.size(); ++k)
-            if (covered(k)) children.push_back(pageEntry(taken[k - 1].pages[sub], format("IndexedEnabling/%d/%d/Parameter %d", (int)k, job.skins, job.skin)));
-        newTabs.push_back(std::move(t));
-        newLinks.push_back(std::move(l));
+            if (covered(k)) children.push_back(pageEntry(taken[k - 1].pages[number], format("IndexedEnabling/%d/%d/Parameter %d", (int)k, job.skins, job.skin)));
+    };
+    std::set<size_t> there{0};          // numbers of the controls that are among the parts
+    auto other = [&](size_t n) {
+        n = std::min(n, controls.size() - 1);       // the last one only says that there is no more
+        if (there.insert(n).second) parts.push_back(controls[n]);
+        return controls[n].at("key").text;
+    };
+    int keys = 0;
+    for (const Json& t : tabs) keys = std::max(keys, std::atoi(t.at("fnKeyIndex").text.c_str()) + 1);
+    for (size_t number = 0; number < std::min(pages, (size_t)kEffectPages); ++number)
+    {
+        const int sub = (int)number % kPerKey, more = (int)number / kPerKey, key = more == 0 ? std::atoi(effectTab.at("fnKeyIndex").text.c_str()) : keys + more - 1;
+        Json t = effectTab, l = effectLink;
+        if (more > 0) t.at("tabName") = Json::string("EFFECT " + std::to_string(more + 1));
+        t.at("fnKeyIndex") = Json::number(key);
+        t.at("fnKeySubIndex") = Json::number(sub);
+        l.at("Tab") = Json::number(key + 1);
+        l.at("SubTab") = Json::number(sub + 1);
+        for (auto& q : l.at("Q-Links").members)
+        {
+            const int n = std::atoi(q.second.text.c_str()) + 16 * (int)number - job.direct;
+            if (std::atoi(q.second.text.c_str()) >= 0) q.second = Json::number(n < job.directs ? job.direct + n : job.far + n - job.directs);
+        }
+        fill(t.at("componentDefinition").at("componentsData").list, number, other(number));
+        tabs.push_back(std::move(t));
+        links.push_back(std::move(l));
     }
-    const size_t atTab = (size_t)(tab - tabs.begin()), atLink = (size_t)(link - links.begin());
-    tabs.erase(tab);
-    links.erase(link);
-    tabs.insert(tabs.begin() + (long)atTab, newTabs.begin(), newTabs.end());
-    links.insert(links.begin() + (long)atLink, newLinks.begin(), newLinks.end());
+    for (size_t number = kEffectPages; number < pages; ++number)
+        for (Json& t : tabs)
+            if (t.at("tabName").is("CONTROLS") && t.at("fnKeySubIndex").text == std::to_string(number - kEffectPages + 2))
+                fill(t.at("componentDefinition").at("componentsData").list, number, other(number - kEffectPages + 2));
+    auto place = [](const Json& j, const char* a, const char* b) { return std::atoi(j.at(a).text.c_str()) * 100 + std::atoi(j.at(b).text.c_str()); };
+    std::stable_sort(tabs.begin(), tabs.end(), [&](const Json& a, const Json& b) { return place(a, "fnKeyIndex", "fnKeySubIndex") < place(b, "fnKeyIndex", "fnKeySubIndex"); });
+    std::stable_sort(links.begin(), links.end(), [&](const Json& a, const Json& b) { return place(a, "Tab", "SubTab") < place(b, "Tab", "SubTab"); });
 
     Result r;
     r.tui = written(tui);
@@ -639,7 +707,6 @@ private:
 Screens takeScreens(const ScreenJob& job)
 {
     const std::string content = job.rack + "/Content/", skins = job.rack + "/Plugin Skins/";
-    std::vector<std::string> fresh;
     try
     {
         std::vector<std::pair<std::string, std::string>> effects;       // stamp, folder
@@ -661,16 +728,19 @@ Screens takeScreens(const ScreenJob& job)
             if (DIR* d = opendir((skins + "fx").c_str()))
             {
                 std::vector<std::string> old;
-                while (const dirent* e = readdir(d)) if (e->d_name[0] != '.' && tuiNow.find("fx/" + std::string(e->d_name) + "/") == std::string::npos) old.push_back(e->d_name);
+                while (const dirent* e = readdir(d)) if (e->d_name[0] != '.' && tuiNow.find("\"fx/" + std::string(e->d_name) + "\"") == std::string::npos) old.push_back(e->d_name);
                 closedir(d);
-                for (const std::string& o : old) removeFolder(skins + "fx/" + o);
+                for (const std::string& o : old) if (isFolder(skins + "fx/" + o)) removeFolder(skins + "fx/" + o); else ::unlink((skins + "fx/" + o).c_str());
             }
             return Screens::kCurrent;
         }
         if (!known && effects.empty()) return Screens::kCurrent;
 
-        job.begin();
+        job.progress(0, (int)effects.size());
         Watch watch(job);
+        Shelf shelf;
+        for (int round = 0;; ++round) try
+        {
         std::vector<Taken> taken;
         std::map<std::string, std::string> source;      // id, folder
         for (const auto& e : effects)
@@ -682,14 +752,20 @@ Screens takeScreens(const ScreenJob& job)
                 if (watch.twice(e.first)) throw Unfit("the MPC went down twice while it was read");
                 watch.begin(e.first);
                 std::vector<std::string> unused;        // the real numbers follow when it is clear who comes along
-                Taken t = Adoption(job, e.second, hash(kFormat + e.first), unused).run();
+                Taken t = Adoption(job, e.second, hash(kFormat + e.first), unused, shelf).run();
                 source[t.id] = e.second;
                 taken.push_back(std::move(t));
             }
-            catch (const Unfit& u) { job.log("  screen of " + name + " left out: " + u.what()); }
+            catch (const Unfit& u) { if (round == 0) job.log("  screen of " + name + " left out: " + u.what()); }
         }
+        std::set<std::string> all;
+        auto weight = [&](const std::set<std::string>& names) {       // of the pictures that are not there yet
+            unsigned long long sum = 0;
+            for (const std::string& n : names) if (!all.count(n)) sum += shelf.pictures[n].memory;
+            return sum;
+        };
         // The small ones first, so that as many as possible fit.
-        std::stable_sort(taken.begin(), taken.end(), [](const Taken& a, const Taken& b) { return a.memory < b.memory; });
+        std::stable_sort(taken.begin(), taken.end(), [&](const Taken& a, const Taken& b) { return weight(a.pictures) < weight(b.pictures); });
         std::vector<std::string> lists;
         std::vector<Taken> chosen;
         unsigned long long memory = 0, disk = 0;
@@ -700,32 +776,29 @@ Screens takeScreens(const ScreenJob& job)
             const size_t had = lists.size();
             try
             {
-                if (memory + t.memory > limit) throw Unfit("not enough memory for its pictures");
+                if (memory + weight(t.pictures) > limit) throw Unfit("not enough memory for its pictures");
                 if ((int)chosen.size() + 1 >= job.skins) throw Unfit("too many screens");
-                Taken again = Adoption(job, source[t.id], t.id, lists).run();
-                memory += again.memory;
-                if (!isFile(skins + "fx/" + again.id + "/.done")) disk += again.disk;
+                Taken again = Adoption(job, source[t.id], t.id, lists, shelf).run();
+                memory += weight(again.pictures);
+                for (const std::string& p : again.pictures) if (all.insert(p).second && !isFile(skins + "fx/" + p)) disk += shelf.pictures[p].disk;
                 chosen.push_back(std::move(again));
             }
-            catch (const Unfit& u) { lists.resize(had); job.log("  screen of " + t.folder + " left out: " + u.what()); }
+            catch (const Unfit& u) { lists.resize(had); if (round == 0) job.log("  screen of " + t.folder + " left out: " + u.what()); }
         }
         const Result r = assemble(job, chosen, lists);
 
         struct statvfs drive;
         if (::statvfs(job.rack.c_str(), &drive) == 0 && (unsigned long long)drive.f_bavail * drive.f_frsize < disk + disk / 4 + (64ull << 20)) throw Trouble("the drive is full");
+        makeFolders(skins + "fx", job.rack.size() + 1);
+        int done = 0;
         for (const Taken& t : chosen)
         {
-            const std::string to = skins + "fx/" + t.id;
-            if (isFile(to + "/.done")) continue;
-            fresh.push_back(to);
-            makeFolders(to, job.rack.size() + 1);
             for (const std::string& p : t.pictures)
             {
-                const size_t slash = p.find_last_of('/');
-                if (slash != std::string::npos) makeFolders(to + "/" + p.substr(0, slash), to.size() + 1);
-                copyPicture(source[t.id] + "/Plugin Skins/" + p, to + "/" + p, job);
+                if (job.stop()) throw Stopped();
+                if (!isFile(skins + "fx/" + p)) copyPicture(shelf.pictures[p], skins + "fx/" + p, shelf);
             }
-            save(to + "/.done", "");
+            job.progress(++done, (int)effects.size());
         }
         if (job.stop()) throw Stopped();
         // Everything is on the drive before the first old file gives way.
@@ -736,12 +809,13 @@ Screens takeScreens(const ScreenJob& job)
         for (const auto& f : files) if (std::rename((f.first + ".new").c_str(), f.first.c_str()) != 0) throw Trouble("cannot replace " + f.first);
         job.log("SCREENS of " + std::to_string(chosen.size()) + " of " + std::to_string(effects.size()) + " effects taken over, pictures " + std::to_string(memory >> 20) + " MB");
         return Screens::kReady;
+        }
+        catch (const Again&) {}         // ends: each round marks a picture that stays whole
     }
     catch (const Stopped&) {}       // what is complete stays and is used the next time
     catch (const std::exception& e)
     {
         job.log(std::string("SCREENS not taken over: ") + e.what());
-        for (const std::string& f : fresh) if (!isFile(f + "/.done")) removeFolder(f);
         for (const char* f : {"Content/screens.trial.new", "Plugin Skins/Q-Links.json.new", "Content/skins.txt.new", "Plugin Skins/TUI.json.new", "Content/screens.txt.new"}) std::remove((job.rack + "/" + f).c_str());
         return Screens::kFailed;
     }

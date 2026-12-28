@@ -13,7 +13,7 @@
 
 // Same numbers as in Plugin.cpp
 enum { kGuard, kView, kSelect, kLevel, kMessage, kCount, kSkin, kItems, kOn, kMix = 16, kFill = 24, kPick = 32,
-       kBrowse = 44, kCancel, kForward, kBack, kRemove, kPrev, kNext, kDirect = 51, kName = 179, kBand = 307, kCross = 315, kAlias = 317, kUse = 445, kAll = 456 };
+       kBrowse = 44, kCancel, kForward, kBack, kRemove, kPrev, kNext, kDirect = 51, kName = 179, kBand = 307, kCross = 315, kAlias = 317, kUse = 445, kFar = 456, kAliasMore = 1352, kFarName = 1544, kAll = 1928 };
 enum { kEmpty, kLoaded, kMissing, kLoading };
 static int failures = 0, checks = 0;
 static std::atomic<int> redraws{0}, latencyNews{0};
@@ -132,6 +132,24 @@ int main(int argc, char** argv)
             const float before = p.get(kDirect + 1);
             p.set(kAlias, before > 0.5f ? 0.0f : 1.0f);     // the made-up screen has a list of choices for parameter 1
             check(p.until([&] { return std::fabs(p.get(kDirect + 1) - before) > 0.3f; }), "a list of choices on it moves the effect");
+            check(p.text(kFar) == " " && p.text(kFarName) == " ", "nothing behind the last parameter of a small effect");
+        }
+    }
+    if (argc <= 3)
+    {
+        Plugin p(entry);
+        p.tap(kBrowse);
+        const bool loaded = p.pick("Many");
+        p.set(kFar + 22, 0.75f);
+        const bool moved = p.until([&] { return p.text(kFar + 22) == "0.75"; });
+        p.set(kAliasMore, 1.0f);
+        p.rest();
+        check(loaded && moved && p.text(kFarName + 22) == "Param 151" && p.text(kFar + 21) != "0.75", "parameters behind the first 128 can be moved and have names");
+        {
+            Plugin q(entry);
+            std::vector<uint8_t> kept = p.save();
+            q.send(effSetChunk, (VstIntPtr)kept.size(), 0, kept.data());
+            check(q.until([&] { return q.text(kFar + 22) == "0.75"; }), "and are saved with the project");
         }
     }
 
@@ -141,7 +159,7 @@ int main(int argc, char** argv)
     auto values = [](Plugin& p) { std::string s; for (int i = 0; i < 128; ++i) s += p.text(kDirect + i) + "|"; return s; };
     {
         Plugin p(entry);
-        check(p.e->numParams == kAll, "456 parameters, as the screen expects");
+        check(p.e->numParams == kAll, "1928 parameters, as the screen expects");
         check(p.until([&] { return p.change == 0.0; }) && p.fill(0) == kEmpty, "empty rack: sound unchanged");
         p.dump("leer");
         p.tap(kBrowse);

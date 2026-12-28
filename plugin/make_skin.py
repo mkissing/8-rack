@@ -171,9 +171,11 @@ x, y, w, h = L.NAME
 heading(x + 14, y, h, 27, [CHAIN, at(MESSAGE, 0, MESSAGES)], w - 50)
 picture("message.png", x, y, w, h, [CHAIN, span(MESSAGE, 1, MESSAGES - 1, MESSAGES)])
 for i, line in enumerate(("CAN'T LOAD THIS EFFECT. Pick another.", "EFFECT MISSING. Its settings are kept.", "NO EFFECTS FOUND on the drives.",
-                          "BLOCKED. It crashed the MPC before.", "Copying the effects' own screens ...",
+                          "BLOCKED. It crashed the MPC before.", "Copying the effects' own screens",
                           "SCREENS READY. Insert 8-Rack again.", "SCREENS NOT COPIED. See 8-Rack-Log.txt")):
-    text(line, 24, INK, x + 12, y, w - 18, h, when=[CHAIN, at(MESSAGE, i + 1, MESSAGES)], align="left", style="Bold")
+    two = 5 <= i + 1 <= 6       # how many screens and how long, told by the plugin
+    text(line, 24, INK, x + 12, y + 2 if two else y, w - 18, 28 if two else h, when=[CHAIN, at(MESSAGE, i + 1, MESSAGES)], align="left", style="Bold")
+text(None, 24, INK, x + 12, y + 29, w - 18, 28, MESSAGE, [CHAIN, span(MESSAGE, 5, 6, MESSAGES)], "left")
 for i, (caption, bx, bw) in enumerate(L.BANDS):
     names = ["band_%s_%s" % (caption.lower(), state) for state in ("on", "off")]
     picture(names[1] + ".png", bx, L.BAND_Y, bw, L.BAND_H, [CHAIN])
@@ -225,6 +227,10 @@ for sub in range(8):
     controls(16 * sub)
     pages.append({"key": "controls %d" % sub, "value": component(DARK, items)})
     items = []
+picture("own.png", *page)
+text("No more pages.", 34, WHITE, 160, 270, 960, 60, align="left")
+pages.append({"key": "no more", "value": component(DARK, items)})
+items = []
 defs.append(pages[0])
 entry("controls 0", {"version": 1, "handleName": "Data"}, GUARD, *page, focus="Children")
 finish("EFFECT", 1, 0, [DIRECT + i for i in range(16)], [])
