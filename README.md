@@ -90,6 +90,8 @@ are the crossovers and the bands. An orange frame shows the active group.
 While the effect list is open the Q-Links are locked and show "locked", so nothing in the chain moves while you choose.
 Automation of dry/wet and of the first eight knobs waits as well. The list closes by itself after a minute without a tap.
 
+**Known issue:** the orange Q-Link frame stays visible over the effect list. It has no function there and does no harm.
+
 ## More about the screens
 
 The effects themselves are only read, never changed. The MPC keeps all the pictures in its memory. To save some, 8-Rack
